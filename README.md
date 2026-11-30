@@ -29,13 +29,13 @@
 and described, everything local.**
 
 Sift turns a PDF — or an entire folder of PDFs — into clean Markdown with its figures extracted at
-300 DPI, a structured description of every image, and a plain-text report listing anything it could
+high DPI, a structured description of every image, and a plain-text report listing anything it could
 not verify automatically. It is built for technical documents full of tables, register maps,
 formulas, and diagrams, where a wrong number is worse than a missing one.
 
 It began as the simplest possible job: converting a PDF to Markdown so an AI can read it. `marker`
 did that for a while, but grew heavy (Docker, a large Python stack, an online model for the best
-results), so Sift started over from scratch in Rust: simple, accurate, fast, and local.
+results), so Sift started over from scratch in Rust: simple, accurate, fast, local and FREE, as in FREE PALESTINE!
 
 Two local models do the work on your GPU through official `ggml-org/llama.cpp` builds:
 - **Surya 2.5** reads what the PDF's text layer cannot give: tables, formulas, scanned or broken
