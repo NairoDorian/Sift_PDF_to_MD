@@ -251,6 +251,15 @@ impl Config {
     /// `section.key = value` with the key's own type (`sift config set`).
     pub fn set(&mut self, key: &str, val: &str) -> Result<()> {
         let (sec, k) = key.split_once('.').ok_or_else(|| anyhow!("use section.key, e.g. folders.models_dir"))?;
+        if sec == "gemma" && k == "model" {
+            let norm = match val.trim().to_ascii_lowercase().as_str() {
+                "e4b" => "e4b",
+                "e2b" => "e2b",
+                _ => return Err(anyhow!("gemma.model must be 'e4b' or 'e2b' (both use Q4_K_XL)")),
+            };
+            self.gemma.model = norm.to_string();
+            return Ok(());
+        }
         let mut v = serde_json::to_value(&*self)?;
         let obj = v.get_mut(sec).and_then(|s| s.as_object_mut()).ok_or_else(|| anyhow!("no section [{sec}]"))?;
         let cur = obj.get(k).ok_or_else(|| anyhow!("no key {k} in [{sec}]"))?;
@@ -288,5 +297,22 @@ fn typed(cur: &serde_json::Value, val: &str) -> serde_json::Value {
         }
         serde_json::Value::Number(_) => val.parse::<i64>().map(serde_json::Value::from).unwrap_or(cur.clone()),
         _ => serde_json::Value::String(val.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn set_gemma_model_accepts_only_e4b_and_e2b() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.gemma.model, "e4b");
+        cfg.set("gemma.model", "E2B").expect("e2b allowed");
+        assert_eq!(cfg.gemma.model, "e2b");
+        cfg.set("gemma.model", "e4b").expect("e4b allowed");
+        assert_eq!(cfg.gemma.model, "e4b");
+        assert!(cfg.set("gemma.model", "q2").is_err());
+        assert!(cfg.set("gemma.model", "e2b-q2").is_err());
     }
 }

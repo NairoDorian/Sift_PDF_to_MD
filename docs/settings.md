@@ -20,7 +20,7 @@ check|update` and `sift models download|check` (and their buttons) do.
 | Key | Default | Meaning |
 |---|---|---|
 | `engine_dir` | empty | Where the llama.cpp builds go (`b12368-cuda-13.5\`, `current.txt`, `previous.txt`). Chosen by the user: Setup, the Engine page, `sift engine folder <path>`, `sift setup --engine-dir`. Nothing is installed while it is empty. |
-| `models_dir` | empty | Where the models go (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`). Chosen the same way (Setup, the Models page, `sift models folder <path>`, `sift setup --models-dir`). |
+| `models_dir` | empty | Where the models go (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`, and optionally `gemma-4-E2B-it-qat-GGUF\`). Chosen the same way (Setup, the Models page, `sift models folder <path>`, `sift setup --models-dir`). |
 
 ## [engine]
 
@@ -57,6 +57,7 @@ to be used, so it is not a setting.
 
 | Key | Default | Meaning |
 |---|---|---|
+| `model` | `"e4b"` | Which Gemma 4 QAT (`UD-Q4_K_XL`, never Q2) variant to run: `e4b` (default, ~5.3 GB, highest accuracy) or `e2b` (~3.7 GB, lighter and faster). Also selectable on the Models page, in Setup, or via `sift models use e4b\|e2b` and `--gemma`. |
 | `parallel` | `2` | Slots (figures described at once). |
 | `ctx_per_slot` | `8192` | Context per slot (room for an image, the prompt and thinking). |
 | `mtp` | `true` | Speculative decoding with Gemma's MTP drafter: 1.5x faster with images, same answers. |

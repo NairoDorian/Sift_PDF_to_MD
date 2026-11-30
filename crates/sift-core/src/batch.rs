@@ -56,7 +56,8 @@ pub fn find_pdfs(inp: &Path, recursive: bool) -> Vec<PathBuf> {
 const STAMP: &str = ".sift-options";
 
 fn options_stamp(cfg: &Config, opts: &BatchOptions) -> String {
-    format!(
+    let gemma = crate::brain::normalize_model(&cfg.gemma.model);
+    let mut s = format!(
         "pages={}\nmode={}\ntables={}\nkeep_headers={}\nimage_dpi={}\ndescriber={}\nllm={}\nsurya={}\n",
         cfg.convert.pages,
         cfg.convert.mode,
@@ -66,7 +67,11 @@ fn options_stamp(cfg: &Config, opts: &BatchOptions) -> String {
         opts.pipeline.describer,
         cfg.llm.enabled,
         opts.pipeline.use_surya
-    )
+    );
+    if gemma != "e4b" {
+        s.push_str(&format!("gemma={gemma}\n"));
+    }
+    s
 }
 
 fn is_done(pdf: &Path, out_dir: &Path, stamp: &str) -> bool {

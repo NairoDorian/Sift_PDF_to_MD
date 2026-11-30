@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { fileName } from "../lib/format";
-import { converting, engine, job, meters, overview, ready, servers, setPage, updateAvailable } from "../lib/store";
+import { converting, engine, gemmaModel, job, meters, overview, ready, servers, setPage, updateAvailable } from "../lib/store";
 import { ServerDot } from "./ui";
 
 /* ZER0's footer: what runs now. The two model servers, the conversion's stage, the machine's
@@ -79,7 +79,7 @@ export function Footer(): JSX.Element {
         <ServerDot state={servers().surya} />
         Surya
       </span>
-      <span class="row" style={{ gap: "6px" }} title="Model servers: each starts on its first job and stops when idle">
+      <span class="row" style={{ gap: "6px" }} title={`Gemma 4 ${gemmaModel().toUpperCase()} (Q4): starts on its first job and stops when idle`}>
         <ServerDot state={servers().gemma} />
         Gemma
       </span>

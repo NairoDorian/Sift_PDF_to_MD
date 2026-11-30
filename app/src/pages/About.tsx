@@ -10,7 +10,7 @@ const REPO = "https://github.com/NairoDorian/Sift_PDF_to_MD";
 
 const CREDITS: [string, string, string][] = [
   ["Surya 2.5 and its layout model", "Datalab", "Code ported under Apache-2.0; weights under Datalab's modified OpenRAIL-M"],
-  ["Gemma 4 E4B", "Google (Unsloth's QAT GGUF)", "Gemma terms of use"],
+  ["Gemma 4 (E4B & E2B)", "Google (Unsloth's QAT Q4 GGUF)", "Gemma terms of use"],
   ["llama.cpp", "ggml-org", "MIT; official release builds, downloaded on request and never bundled"],
   ["marker, pdftext, RF-DETR", "Datalab, Roboflow", "Apache-2.0 (rules and code ported to Rust)"],
   ["PDFium", "The PDFium Authors; built by pdfium-binaries (Benoit Blanchon)", "BSD-3-Clause and MIT; third-party components keep their own licenses"],
@@ -42,7 +42,7 @@ export default function About(): JSX.Element {
       </div>
 
       <div class="box">
-        <div class="stats">
+        <div class="stats four">
           <For each={info()?.gpus ?? []} fallback={<div><div class="stat-label">GPU</div><div class="stat-value">None detected</div></div>}>
             {(g) => (
               <div>
@@ -76,7 +76,7 @@ export default function About(): JSX.Element {
           {`sift convert file.pdf -o out       the same converter, without the window
 sift convert folder -o out -r      a folder, its subfolders mirrored
 sift engine check | update         manage official llama.cpp builds
-sift models status                 check the three pinned models
+sift models status                 check the pinned models
 sift config show                   show the settings shared with this window`}
         </pre>
       </Group>

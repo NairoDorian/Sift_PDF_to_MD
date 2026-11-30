@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { Icon } from "../components/Icon";
 import { PageHead, Seg } from "../components/ui";
 import { plural } from "../lib/format";
@@ -20,6 +20,20 @@ export default function Logs(): JSX.Element {
   const [filter, setFilter] = createSignal<Filter>("all");
   const [copied, setCopied] = createSignal(false);
   const shown = () => logs().filter(keep[filter()]);
+  let boxEl: HTMLDivElement | undefined;
+  let stickBottom = true;
+  createEffect(
+    () => shown().length,
+    () => {
+      if (boxEl && stickBottom) {
+        boxEl.scrollTop = boxEl.scrollHeight;
+      }
+    },
+  );
+  const onScroll = () => {
+    if (!boxEl) return;
+    stickBottom = boxEl.scrollHeight - boxEl.scrollTop - boxEl.clientHeight <= 48;
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(shown().map((l) => `${l.time}  ${l.kind}  ${l.text}`).join("\n"));
@@ -55,7 +69,7 @@ export default function Logs(): JSX.Element {
             </button>
           </div>
         </div>
-        <div class="box log-box">
+        <div class="box log-box" ref={(el) => (boxEl = el)} onScroll={onScroll}>
           <Show when={shown().length} fallback={<div class="log-line"><span /><span /><span class="m muted">No events yet.</span></div>}>
             <For each={shown()} keyed={(l) => l.id}>
               {(l) => (

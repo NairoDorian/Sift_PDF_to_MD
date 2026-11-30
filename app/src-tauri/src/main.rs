@@ -188,7 +188,8 @@ async fn settings_get() -> Result<Config, String> {
 
 #[tauri::command]
 #[specta::specta]
-async fn settings_save(settings: Config) -> Result<(), String> {
+async fn settings_save(mut settings: Config) -> Result<(), String> {
+    settings.gemma.model = sift_core::brain::normalize_model(&settings.gemma.model).into();
     settings.save().map_err(err)
 }
 
@@ -582,11 +583,15 @@ fn model_download(app: AppHandle, id: String) -> Result<(), String> {
         return Err("Wait for the current conversion or engine task to finish first.".into());
     }
     sift_core::paths::models_dir().map_err(err)?;
-    let entries = if id == "all" {
-        sift_core::models::all().map_err(err)?
+    let entries: Vec<sift_core::models::Entry> = if id == "all" {
+        let cfg = Config::load_saved().map_err(err)?;
+        sift_core::models::required(&cfg).map_err(err)?.into_iter().filter(|e| !e.missing().is_empty()).collect()
     } else {
         vec![sift_core::models::get(&id).map_err(err)?]
     };
+    if entries.is_empty() {
+        return Ok(());
+    }
     let ids: Vec<String> = entries.iter().map(|e| e.id.clone()).collect();
     {
         let mut active = DOWNLOADING_MODELS.lock().unwrap_or_else(|p| p.into_inner());

@@ -40,7 +40,7 @@ export function Sidebar(): JSX.Element {
                 <span class="count">{`${setupSteps().filter(Boolean).length}/4`}</span>
               </Show>
               <Show when={item.id === "convert" && converting()}>
-                <span class="pip" title="Conversion in progress" />
+                <span class="pip live" title="Conversion in progress" />
               </Show>
               <Show when={item.id === "engine" && updateAvailable()}>
                 <span class="pip" title="A newer llama.cpp build is available" />

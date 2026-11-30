@@ -66,7 +66,7 @@ const state = {
   engineDir: settings.folders.engine_dir,
   modelsDir: settings.folders.models_dir,
   engineActive: fresh ? null : ("b12368-cuda-13.5" as string | null),
-  installed: { "surya-2.5": !fresh, "surya-layout": !fresh, "gemma-4-e4b-qat": !fresh } as Record<string, boolean>,
+  installed: { "surya-2.5": !fresh, "surya-layout": !fresh, "gemma-4-e4b-qat": !fresh, "gemma-4-e2b-qat": false } as Record<string, boolean>,
   settings,
   cancel: false,
 };
@@ -75,6 +75,7 @@ const MODELS: Omit<ModelStatus, "installed" | "missing" | "folder">[] = [
   { id: "surya-2.5", name: "surya 2.5", role: "OCR: tables, formulas, scanned or broken text, labels in figures", license: "modified OpenRAIL-M (Datalab)", revision: "eb78671ae9af9bdddfac2e25507c55337b6098e2", size: 836026016 },
   { id: "surya-layout", name: "surya layout (rf-detr)", role: "layout: blocks, labels and reading order of each page", license: "modified OpenRAIL-M (Datalab)", revision: "0aee81d5fd9275c0582e545bf3a56944b1e75679", size: 142004665 },
   { id: "gemma-4-e4b-qat", name: "Gemma 4 E4B (QAT, Unsloth UD-Q4_K_XL)", role: "image descriptions and the LLM pass", license: "Gemma terms", revision: "8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265", size: 5265746464 },
+  { id: "gemma-4-e2b-qat", name: "Gemma 4 E2B (QAT, Unsloth UD-Q4_K_XL)", role: "image descriptions and the LLM pass (lighter, faster)", license: "Gemma terms", revision: "66a399f68ddd113b06dff02fca9523e55465d11d", size: 3665260704 },
 ];
 
 function models(): ModelStatus[] {
@@ -110,7 +111,7 @@ const SETTINGS_FILE = "C:\\Users\\you\\AppData\\Roaming\\com.nairodorian.sift\\s
 
 const handlers: MockCommandHandlers = {
   overview: () => ({
-    version: "1.0.0",
+    version: "1.0.0-beta.2",
     settings_file: SETTINGS_FILE,
     portable: false,
     engine_dir: state.engineDir,
@@ -146,7 +147,8 @@ const handlers: MockCommandHandlers = {
   },
   engineCheck: async () => {
     await wait(500);
-    return { active: state.engineActive, newest: "b12428-cuda-13.5", backend: "cuda-13.5", size: 618_000_000, published: "2026-11-20", update_available: true, newer_cuda: null };
+    const newest = "b12428-cuda-13.5";
+    return { active: state.engineActive, newest, backend: state.settings.engine.backend, size: 618_000_000, published: "2026-11-20", update_available: state.engineActive !== newest, newer_cuda: null };
   },
   engineInstall: () => {
     void (async () => {
@@ -156,7 +158,7 @@ const handlers: MockCommandHandlers = {
         await events.engineProgress.emit({ done: i * 61_800_000, total: 618_000_000 });
       }
       state.engineActive = "b12428-cuda-13.5";
-      await events.engineDone.emit({ ok: true, message: "b12428-cuda-13.5 is active (verified: llama-server --version)" });
+      await events.engineDone.emit({ ok: true, build: "b12428-cuda-13.5", message: "b12428-cuda-13.5 is active (verified: llama-server --version)" });
     })();
     return null;
   },
@@ -166,7 +168,9 @@ const handlers: MockCommandHandlers = {
   },
   modelDownload: ({ id }) => {
     void (async () => {
-      const ids = id === "all" ? MODELS.filter((m) => !state.installed[m.id]).map((m) => m.id) : [id];
+      const activeGemma = state.settings.gemma.model === "e2b" ? "gemma-4-e2b-qat" : "gemma-4-e4b-qat";
+      const required = ["surya-2.5", "surya-layout", activeGemma];
+      const ids = id === "all" ? required.filter((m) => !state.installed[m]) : [id];
       for (const m of ids) {
         const total = MODELS.find((x) => x.id === m)?.size ?? 1;
         for (let i = 1; i <= 8; i++) {
@@ -209,9 +213,13 @@ const handlers: MockCommandHandlers = {
   serverCommands: () => {
     const exe = `${state.engineDir}\\${state.engineActive ?? "b12368-cuda-13.5"}\\llama-server.exe`;
     const host = ["--host", "127.0.0.1", "--port", "0"];
+    const e2b = state.settings.gemma.model === "e2b";
+    const gemmaModel = e2b
+      ? `${state.modelsDir}\\gemma-4-E2B-it-qat-GGUF\\gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf`
+      : `${state.modelsDir}\\gemma-4-E4B-it-qat-GGUF\\gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`;
     return [
       { model: "surya", args: [exe, "-m", `${state.modelsDir}\\surya-ocr-2.5-gguf\\surya-2.5-Q8_0.gguf`, "--mmproj", `${state.modelsDir}\\surya-ocr-2.5-gguf\\surya-2.5-mmproj.gguf`, "-ngl", "99", "--parallel", "6", "--ctx-size", "73728", "--alias", "surya", "--jinja", "--special", ...host] },
-      { model: "gemma", args: [exe, "-m", `${state.modelsDir}\\gemma-4-E4B-it-qat-GGUF\\gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf`, "-ngl", "-1", "--flash-attn", "on", "--parallel", "2", ...host] },
+      { model: "gemma", args: [exe, "-m", gemmaModel, "-ngl", "-1", "--flash-attn", "on", "--parallel", "2", ...host] },
     ];
   },
   serverLog: ({ model, output }) => ({
@@ -228,7 +236,7 @@ const handlers: MockCommandHandlers = {
     return true;
   },
   aboutInfo: () => ({
-    version: "1.0.0",
+    version: "1.0.0-beta.2",
     settings: SETTINGS_FILE,
     exe_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
     gpus: [{ name: "NVIDIA GeForce RTX 4070 Laptop GPU", total_mib: 8188, used_mib: 1210, driver: "591.44" }],

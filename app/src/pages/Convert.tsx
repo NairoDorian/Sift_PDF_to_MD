@@ -25,6 +25,7 @@ import {
   setPage,
   setRunOptions,
   settings,
+  setupSteps,
   startConvert,
   type Job,
 } from "../lib/store";
@@ -203,7 +204,7 @@ function Sifter(): JSX.Element {
   return (
     <div class="sifter">
       <Stages />
-      <SiftFlow />
+      <SiftFlow state={job()?.state ?? "idle"} stage={job()?.stage ?? ""} />
       <div class="action">
         <Show
           when={converting()}
@@ -213,7 +214,13 @@ function Sifter(): JSX.Element {
                 <Icon name="play" size={14} /> Convert
               </button>
               <span class={["small", pageErr() ? "error-text" : "muted"]}>
-                {!ready() ? "Complete setup first" : !input() ? "Select a PDF or folder first" : pageErr() ?? describeInput()}
+                {!ready()
+                  ? setupSteps()[0] && setupSteps()[1] && setupSteps()[2] && !setupSteps()[3]
+                    ? "Download missing model(s) on the Models page"
+                    : "Complete setup first"
+                  : !input()
+                    ? "Select a PDF or folder first"
+                    : pageErr() ?? describeInput()}
               </span>
             </>
           }
@@ -287,6 +294,8 @@ function MarkdownCard(): JSX.Element {
     if (cur.state === "running") return "Converting locally...";
     if (cur.state === "cancelled") return "Conversion cancelled";
     if (cur.state === "failed") return "Conversion failed";
+    const s = single();
+    if (s) return `Done in ${seconds(s.seconds)}`;
     return `Done in ${clock((cur.ended ?? cur.started) - cur.started)}${cur.results.length > 1 ? ` · ${plural(cur.results.filter((r) => !r.error).length, "file")} converted` : ""}${cur.skipped ? ` · ${cur.skipped} already up to date` : ""}`;
   };
   return (
@@ -365,8 +374,6 @@ function MarkdownCard(): JSX.Element {
                         <Icon name="report" size={15} /> Report
                       </button>
                     </Show>
-                    <span class="spacer" />
-                    <span class="small muted mono">{seconds(r().seconds)}</span>
                   </div>
                   <div class="box" style={{ "margin-top": "12px" }}>
                     <div class="stats four">
@@ -527,6 +534,7 @@ function ThisRun(): JSX.Element {
 }
 
 export default function Convert(): JSX.Element {
+  const onlyModelsMissing = () => setupSteps()[0] && setupSteps()[1] && setupSteps()[2] && !setupSteps()[3];
   return (
     <div class="page">
       <PageHead title="Convert" desc="Convert PDFs to Markdown with extracted images, descriptions, and a verification report. Everything runs locally." />
@@ -534,16 +542,28 @@ export default function Convert(): JSX.Element {
         <Callout
           kind="warn"
           action={
-            <button class="btn sm primary" onClick={() => setPage("setup")}>
-              Complete setup
+            <button class="btn sm primary" onClick={() => setPage(onlyModelsMissing() ? "models" : "setup")}>
+              {onlyModelsMissing() ? "Open Models" : "Complete setup"}
             </button>
           }
         >
-          Sift needs llama.cpp and its three models before it can convert.
+          {onlyModelsMissing()
+            ? "Download the missing model(s) on the Models page before converting."
+            : "Sift needs llama.cpp and its models before it can convert."}
         </Callout>
       </Show>
       <div class="convert">
-        <div class={["flow", { running: converting(), "done-flow": job()?.state === "done" }]}>
+        <div
+          class={[
+            "flow",
+            {
+              running: converting(),
+              "done-flow": job()?.state === "done",
+              "failed-flow": job()?.state === "failed",
+              "cancelled-flow": job()?.state === "cancelled",
+            },
+          ]}
+        >
           <PdfCard />
           <Sifter />
           <MarkdownCard />

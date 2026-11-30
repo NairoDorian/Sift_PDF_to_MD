@@ -1,0 +1,27 @@
+# Gemma 4 E2B QAT (Google; Unsloth's GGUF, Dynamic Q4_K_XL): lighter, faster alternative to E4B
+# for figure descriptions and the LLM pass. Always Q4_K_XL (never Q2). Server flags and sampling
+# live in crates/sift-core/src/brain and the settings' [gemma] section.
+id = "gemma-4-e2b-qat"
+name = "Gemma 4 E2B (QAT, Unsloth UD-Q4_K_XL)"
+role = "image descriptions and the LLM pass (lighter, faster)"
+maker = "Google (GGUF: Unsloth)"
+license = "Gemma terms"
+repo = "unsloth/gemma-4-E2B-it-qat-GGUF"
+revision = "66a399f68ddd113b06dff02fca9523e55465d11d"
+folder = "gemma-4-E2B-it-qat-GGUF"
+
+[[files]]
+file = "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf"
+size = 2620370976
+sha256 = "e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889"
+
+[[files]]
+file = "mmproj-F16.gguf"
+size = 985654080
+sha256 = "13c8966d1635d02e6727f27402880614906fa291850c07feda18dbcddf2291b6"
+
+# MTP drafter (Q4_0, matching E4B's MTP setup)
+[[files]]
+file = "mtp-gemma-4-E2B-it.gguf"
+size = 59235648
+sha256 = "586f2460b909008640981ec34060aa864e03c144fbabfb3173c4335087e4aae0"

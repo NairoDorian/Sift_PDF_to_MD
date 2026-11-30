@@ -102,7 +102,8 @@ pub fn engine_dir() -> Result<PathBuf> {
     folder("SIFT_ENGINE_DIR", |f| f.engine_dir.clone(), "engine", "Engine", "engine")
 }
 
-/// The folder holding the models (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`).
+/// The folder holding the models (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`,
+/// and optionally `gemma-4-E2B-it-qat-GGUF\`).
 pub fn models_dir() -> Result<PathBuf> {
     folder("SIFT_MODELS_DIR", |f| f.models_dir.clone(), "models", "Models", "models")
 }

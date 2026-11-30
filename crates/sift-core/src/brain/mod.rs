@@ -1,5 +1,5 @@
-//! Gemma 4 E4B (MASTER_PLAN VD4): it describes figures (D13, D26) and runs the LLM pass (D25,
-//! `passes`). Port of V0 `sift/describe/gemma.py` and `sift/refine/llm.py`.
+//! Gemma 4 (E4B or E2B, always QAT Q4_K_XL; MASTER_PLAN VD4): describes figures (D13, D26) and
+//! runs the LLM pass (D25, `passes`). Port of V0 `sift/describe/gemma.py` and `sift/refine/llm.py`.
 
 pub mod passes;
 
@@ -15,28 +15,60 @@ use crate::py;
 
 pub struct Variant {
     pub key: &'static str,
+    pub catalog_id: &'static str,
     pub name: &'static str,
     pub folder: PathBuf,
     pub model: &'static str,
     pub mmproj: &'static str,
     pub drafts: Vec<(&'static str, &'static str)>,
     pub default_draft: &'static str,
-    /// Where the files come from: the user's choice, Unsloth's QAT GGUFs (Dynamic Q4_K_XL).
+    /// Where the files come from: Unsloth's QAT GGUFs (always Dynamic Q4_K_XL, never Q2).
     pub repo: &'static str,
 }
 
-/// Gemma 4 E4B QAT (Unsloth's GGUF): the only Gemma Sift runs. Its folder is
-/// `<models folder>\gemma-4-E4B-it-qat-GGUF` (empty when no models folder is set yet).
-pub fn variant(_key: &str) -> Variant {
-    Variant {
-        key: "e4b",
-        name: "Gemma 4 E4B (QAT Q4_K_XL)",
-        folder: crate::paths::find_model_dir("gemma-4-E4B-it-qat-GGUF").unwrap_or_default(),
-        model: "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
-        mmproj: "mmproj-F16.gguf",
-        drafts: vec![("mtp", "mtp-gemma-4-E4B-it.gguf")],
-        default_draft: "mtp",
-        repo: "unsloth/gemma-4-E4B-it-qat-GGUF",
+/// Normalize `[gemma] model` to one of the two supported Q4 variants (`"e4b"` or `"e2b"`).
+pub fn normalize_model(key: &str) -> &'static str {
+    match key.trim().to_ascii_lowercase().as_str() {
+        "e2b" | "gemma-4-e2b-qat" | "gemma-4-e2b" | "2b" => "e2b",
+        _ => "e4b",
+    }
+}
+
+/// The `catalog/<id>.toml` entry matching `[gemma] model`.
+pub fn catalog_id(key: &str) -> &'static str {
+    match normalize_model(key) {
+        "e2b" => "gemma-4-e2b-qat",
+        _ => "gemma-4-e4b-qat",
+    }
+}
+
+/// Gemma 4 QAT (Unsloth's Dynamic Q4_K_XL GGUF, never Q2): E4B (default) or E2B (lighter/faster).
+/// Its folder is `<models folder>\gemma-4-E4B-it-qat-GGUF` or `gemma-4-E2B-it-qat-GGUF` (empty
+/// when no models folder is set yet).
+pub fn variant(key: &str) -> Variant {
+    match normalize_model(key) {
+        "e2b" => Variant {
+            key: "e2b",
+            catalog_id: "gemma-4-e2b-qat",
+            name: "Gemma 4 E2B (QAT Q4_K_XL)",
+            folder: crate::paths::find_model_dir("gemma-4-E2B-it-qat-GGUF").unwrap_or_default(),
+            model: "gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf",
+            mmproj: "mmproj-F16.gguf",
+            drafts: vec![("mtp", "mtp-gemma-4-E2B-it.gguf")],
+            default_draft: "mtp",
+            repo: "unsloth/gemma-4-E2B-it-qat-GGUF",
+        },
+        _ => Variant {
+            key: "e4b",
+            catalog_id: "gemma-4-e4b-qat",
+            name: "Gemma 4 E4B (QAT Q4_K_XL)",
+            folder: crate::paths::find_model_dir("gemma-4-E4B-it-qat-GGUF").unwrap_or_default(),
+            model: "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+            mmproj: "mmproj-F16.gguf",
+            drafts: vec![("mtp", "mtp-gemma-4-E4B-it.gguf")],
+            default_draft: "mtp",
+            repo: "unsloth/gemma-4-E4B-it-qat-GGUF",
+        },
     }
 }
 
@@ -242,7 +274,8 @@ pub fn describe(
     prompt: &str,
     cfg: &GemmaCfg,
 ) -> Completion {
-    let key = request_key("gemma-describe", prompt, &[img.pixel_hash()], cfg.max_tokens, "");
+    let extra = if normalize_model(&cfg.model) == "e2b" { "e2b" } else { "" };
+    let key = request_key("gemma-describe", prompt, &[img.pixel_hash()], cfg.max_tokens, extra);
     if let Some(v) = store.get(&key) {
         return Completion {
             text: v["text"].as_str().unwrap_or("").to_string(),
@@ -261,7 +294,7 @@ pub fn describe(
     };
     let c = describe_live(server, png, prompt, cfg);
     if c.error.is_none() && !c.text.is_empty() {
-        store.put(&key, "gemma-describe", prompt, cfg.max_tokens, "", &json!({"text": c.text}));
+        store.put(&key, "gemma-describe", prompt, cfg.max_tokens, extra, &json!({"text": c.text}));
     }
     c
 }
@@ -338,4 +371,34 @@ pub fn ask_json(
         store.put(&key, "gemma-json", prompt, max_tokens, &extra, &json!({"answer": ans}));
     }
     (ans, c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variants_are_q4_only_never_q2() {
+        assert_eq!(normalize_model("e4b"), "e4b");
+        assert_eq!(normalize_model("E2B"), "e2b");
+        assert_eq!(normalize_model("gemma-4-e2b-qat"), "e2b");
+        assert_eq!(normalize_model("unknown"), "e4b");
+
+        assert_eq!(catalog_id("e4b"), "gemma-4-e4b-qat");
+        assert_eq!(catalog_id("e2b"), "gemma-4-e2b-qat");
+
+        for key in ["e4b", "e2b"] {
+            let v = variant(key);
+            assert_eq!(v.key, key);
+            assert!(v.model.contains("UD-Q4_K_XL.gguf"), "expected Q4_K_XL for {key}, got {}", v.model);
+            assert!(!v.model.to_ascii_lowercase().contains("q2"), "Q2 is forbidden: {}", v.model);
+            assert_eq!(v.mmproj, "mmproj-F16.gguf");
+            assert!(v.drafts[0].1.starts_with("mtp-gemma-4-"));
+        }
+
+        let cfg = GemmaCfg { model: "e2b".into(), ..GemmaCfg::default() };
+        let args = server_args(&cfg);
+        assert!(args.iter().any(|a| a.ends_with("gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf")));
+        assert!(args.iter().any(|a| a.ends_with("mtp-gemma-4-E2B-it.gguf")));
+    }
 }

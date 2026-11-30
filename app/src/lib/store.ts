@@ -36,14 +36,25 @@ export const [engine, setEngine] = createSignal<EngineStatus | null>(null);
 export const [settings, setSettings] = createSignal<Settings | null>(null);
 export const models = (): ModelStatus[] => overview()?.models ?? [];
 
+export type GemmaModel = "e4b" | "e2b";
+export const gemmaModel = (): GemmaModel => (settings()?.gemma.model === "e2b" ? "e2b" : "e4b");
+export const gemmaModelId = (m: GemmaModel = gemmaModel()) => (m === "e2b" ? "gemma-4-e2b-qat" : "gemma-4-e4b-qat");
+export const isGemmaModel = (id: string) => id === "gemma-4-e4b-qat" || id === "gemma-4-e2b-qat";
+/** Surya 2.5, its layout model, and whichever Gemma 4 Q4 variant (E4B or E2B) is selected. */
+export const requiredModels = (): ModelStatus[] => {
+  const activeGemma = gemmaModelId();
+  return models().filter((m) => !isGemmaModel(m.id) || m.id === activeGemma);
+};
+
 /** The four setup steps (the Setup page, the menu count). */
 export const setupSteps = () => {
   const o = overview();
+  const req = requiredModels();
   return [
     !!o?.engine_dir,
     !!o?.models_dir,
     !!o?.engine_active,
-    !!o && o.models.length > 0 && o.models.every((m) => m.installed),
+    !!o && req.length > 0 && req.every((m) => m.installed),
   ];
 };
 export const ready = () => setupSteps().every(Boolean);
@@ -66,6 +77,10 @@ export async function saveSetting<S extends Section, K extends keyof Settings[S]
   if (!cur) return;
   const next = { ...cur, [section]: { ...cur[section], [key]: value } } as Settings;
   setSettings(next);
+  // Switching backend invalidates a cached release check from the previous backend.
+  if (section === "engine" && key === "backend") {
+    setCheck(null);
+  }
   try {
     await commands.settingsSave(next);
   } catch (err) {
@@ -128,6 +143,9 @@ export const [runOptions, setRunOptions] = createSignal<RunOptions>({ pages: "",
 export const [dragOver, setDragOver] = createSignal(false);
 
 export async function chooseInput(path: string) {
+  if (!converting() && job() && job()?.input !== path) {
+    setJob(null);
+  }
   setInput(path);
   setInputInfo(null);
   setInputError("");
@@ -362,14 +380,22 @@ function engineLine(s: string) {
   log("info", "engine", s);
 }
 
-/** Read GitHub's release list (no download): only from a button, or at start-up when the user
- * turned that on (the Rust side does it then). */
-export async function checkEngine() {
+/** Reconcile an existing release check locally against the newly active build (0 ms UI update,
+ * no network call needed for local Use / Rollback actions). */
+function reconcileCheckWithActive(active: string | null) {
+  setCheck((c) => (c ? { ...c, active, update_available: active !== c.newest } : null));
+}
+
+/** Read GitHub's release list (no download): only from a button, at start-up when turned on,
+ * or right after an engine install/update completes to verify whether a newer release arrived. */
+export async function checkEngine(opts?: { quiet?: boolean }) {
+  if (checking()) return;
   setChecking(true);
   try {
     setCheck(await commands.engineCheck());
   } catch (err) {
-    engineLine(`Check failed: ${err}`);
+    if (opts?.quiet) log("warn", "engine", `Post-update check skipped: ${err}`);
+    else engineLine(`Check failed: ${err}`);
   }
   setChecking(false);
 }
@@ -406,7 +432,7 @@ export const anyModelDownloading = () =>
 const note = (id: string, text: string, level: Level = "info") => setModelNote((n) => ({ ...n, [id]: { text, level } }));
 
 export async function downloadModel(id: string) {
-  const ids = id === "all" ? models().filter((m) => !m.installed).map((m) => m.id) : [id];
+  const ids = id === "all" ? requiredModels().filter((m) => !m.installed).map((m) => m.id) : [id];
   if (ids.length === 0) return;
   setDownloadingModels((d) => {
     const next = { ...d };
@@ -556,7 +582,16 @@ function onEngineDone(e: EngineDone) {
   setEngineBusy(false);
   setDownload(null);
   engineLine(e.ok ? (e.message ?? "Engine is ready.") : `Engine unchanged: ${e.error}`);
-  void refresh();
+  void refresh().then(() => {
+    if (!e.ok) return;
+    // Immediately reflect the newly active build in any cached check (clears stale "Update available").
+    reconcileCheckWithActive(engine()?.active ?? null);
+    // After an install/update download completes, silently re-check GitHub in case a newer build
+    // was published while downloading.
+    if (e.build) {
+      void checkEngine({ quiet: true });
+    }
+  });
 }
 
 function onModelDone(e: ModelDone) {

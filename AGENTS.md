@@ -17,8 +17,10 @@ for the first, Python version and V1 for this Rust version).
 
 ## Read first: the hard rules
 
-- **Two models only: surya 2.5 and Gemma 4 E4B** (plus surya's rf-detr layout model). Don't add,
-  propose or keep code for other OCR models or a model hub (decided 2026-11-15 after measuring).
+- **Two model families only: surya 2.5 and Gemma 4 (E4B default, or optional E2B — always Q4_K_XL,
+  never Q2)** (plus surya's rf-detr layout model). Don't add, propose or keep code for other OCR
+  models, Q2 quantizations, or a model hub (decided 2026-11-15 after measuring; E2B Q4 option
+  added 2026-11-30).
 - **Local only.** Converting never calls a network service; no API keys. The network is used only
   by explicit actions: `sift setup`, `sift engine check|update`, `sift models download|check`,
   their buttons, `scripts/update-deps.ts`.

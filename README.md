@@ -4,7 +4,7 @@
 </picture>
 
 <p align="center">
-  <a href="https://github.com/NairoDorian/Sift_PDF_to_MD/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/NairoDorian/Sift_PDF_to_MD?style=flat-square&color=d97706&label=release"></a>
+  <a href="https://github.com/NairoDorian/Sift_PDF_to_MD/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/NairoDorian/Sift_PDF_to_MD?include_prereleases&style=flat-square&color=d97706&label=release"></a>
   <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-52525b?style=flat-square"></a>
   <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-52525b?style=flat-square">
   <img alt="Built with Rust, Tauri 3, SolidJS 2" src="https://img.shields.io/badge/stack-Rust%20%C2%B7%20Tauri%203%20%C2%B7%20SolidJS%202-52525b?style=flat-square">
@@ -41,13 +41,15 @@ Two local models do the work on your GPU through official `ggml-org/llama.cpp` b
 - **Surya 2.5** reads what the PDF's text layer cannot give: tables, formulas, scanned or broken
   text, and labels inside figures (its `rf-detr` layout model finds every block and reading order
   on each page).
-- **Gemma 4 E4B** describes extracted figures using their own labels as context, refines heading
-  levels, merges tables split across pages, restores missing formulas, and runs a guarded review of
-  tables that checks could not verify.
+- **Gemma 4 (E4B or E2B, Q4)** describes extracted figures using their own labels as context,
+  refines heading levels, merges tables split across pages, restores missing formulas, and runs a
+  guarded review of tables that checks could not verify. Choose **E4B (Q4)** (default, highest
+  accuracy) or **E2B (Q4)** (lighter and faster) in the **Models** menu — both always use
+  `UD-Q4_K_XL` quantization.
 
-![Sift 1.0.0 converting a 23-page hardware datasheet locally: pipeline stages, live sieve, GPU and VRAM meters, and saved options](docs/brand/screenshot.png)
+![Sift converting a 23-page hardware datasheet locally: pipeline stages, live sieve, GPU and VRAM meters, and saved options](docs/brand/screenshot.png)
 
-> **Release `v1.0.0`:** Windows x64 is the primary tested platform (per-user NSIS installer).
+> **Release `v1.0.0-beta.2`:** Windows x64 is the primary tested platform (per-user NSIS installer).
 > Linux x64 (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers are also built and
 > shipped with this release; feedback and platform bug reports are welcome.
 
@@ -136,31 +138,32 @@ page 21, table: PDF text not in surya's table: 'S0', 'EIA-481-D', 'standard.'
 ## Install
 
 Download the installer for your platform from the
-[**Latest Release (`v1.0.0`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases/latest)
+[**Releases page (`v1.0.0-beta.2`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases)
 (every installer ships with a matching `.sha256` checksum and bundles the `sift` CLI binary — the
 **About** page shows its path):
 
 | Platform | Package | Status | Notes |
 |---|---|---|---|
-| **Windows (x64)** | `Sift_1.0.0_x64-setup.exe` | Primary / tested | Per-user NSIS installer; no admin rights required |
-| **Linux (x64)** | `Sift_1.0.0_amd64.deb` · `Sift_1.0.0_amd64.AppImage` | Experimental (`1.0.0`) | Debian/Ubuntu `.deb` or portable `.AppImage` |
-| **macOS (Apple Silicon)** | `Sift_1.0.0_aarch64.dmg` | Experimental (`1.0.0`) | Drag `Sift.app` to Applications |
+| **Windows (x64)** | `Sift_1.0.0-beta.2_x64-setup.exe` | Primary / tested | Per-user NSIS installer; no admin rights required |
+| **Linux (x64)** | `Sift_1.0.0-beta.2_amd64.deb` · `Sift_1.0.0-beta.2_amd64.AppImage` | Experimental (`beta`) | Debian/Ubuntu `.deb` or portable `.AppImage` |
+| **macOS (Apple Silicon)** | `Sift_1.0.0-beta.2_aarch64.dmg` | Experimental (`beta`) | Drag `Sift.app` to Applications |
 
 ### First-run setup
 
 1. Run the installer and open **Sift**.
 2. On first launch, the **Setup** page asks you to choose folders for the `llama.cpp` engine
-   (~0.6 GB) and the three pinned models (~6.2 GB total), then downloads the latest official
-   `llama.cpp` release and verifies every model file by SHA-256. Nothing is downloaded until you
-   pick folders and click the buttons.
+   (~0.6 GB) and the models (~6.2 GB with Gemma 4 E4B Q4, or ~4.6 GB with Gemma 4 E2B Q4), then
+   downloads the latest official `llama.cpp` release and verifies every model file by SHA-256.
+   Nothing is downloaded until you pick folders and click the buttons.
 3. Drop a PDF — or a folder of PDFs — onto the **Convert** page and click **Convert**.
 
 ### Hardware requirements
 
 - **Windows / Linux:** An NVIDIA GPU with 8 GB VRAM (CUDA 13.5 driver supported) or a Vulkan GPU is
-  recommended.
+  recommended (Gemma 4 E2B Q4 is available in the **Models** menu for lighter GPUs or faster runs).
 - **macOS:** Apple Silicon (M-series); `llama.cpp` uses Metal automatically.
-- **Disk space:** ~6.8 GB for the engine and all three models, placed in the folders you choose.
+- **Disk space:** ~6.8 GB with Gemma 4 E4B (Q4) or ~5.2 GB with Gemma 4 E2B (Q4), placed in the
+  folders you choose.
 - **Layout device:** Release installers run the `rf-detr` layout model on the CPU (about 3% slower
   end-to-end on a 250-page PDF because Surya reads tables in parallel with layout); building with
   CUDA layout on Windows is documented in [Build from source](#build-from-source).
@@ -171,8 +174,8 @@ Download the installer for your platform from the
 - **Windows:** The installer is not code-signed yet. If Windows SmartScreen warns about an
   unrecognized app, click **More info &rarr; Run anyway** (you can verify the `.sha256` file from
   the release first).
-- **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0_amd64.deb`
-- **Linux (`.AppImage`):** `chmod +x Sift_1.0.0_amd64.AppImage && ./Sift_1.0.0_amd64.AppImage`
+- **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0-beta.2_amd64.deb`
+- **Linux (`.AppImage`):** `chmod +x Sift_1.0.0-beta.2_amd64.AppImage && ./Sift_1.0.0-beta.2_amd64.AppImage`
 - **macOS:** The `.dmg` is not notarized with an Apple Developer ID yet. After dragging `Sift.app`
   to `/Applications`, if macOS reports the app is damaged or from an unidentified developer, clear
   the quarantine flag once:
@@ -204,7 +207,7 @@ from the PDF), a live Markdown preview, and **Open Markdown**, **Show in folder*
 | **Setup** | First run: choose the engine and models folders, install `llama.cpp`, download the three models (hides automatically once ready) |
 | **Convert** | Input PDF or folder, per-run options (page ranges, **Include subfolders**, **Reconvert existing**), and saved conversion defaults |
 | **Engine** | Official `llama.cpp` builds: check, install or update with progress, switch, roll back, remove; backend; **Check at startup**; model servers |
-| **Models** | The three pinned models: resumable downloads with progress, SHA-256 verification, delete, upstream revision check |
+| **Models** | Choose **Gemma 4 E4B (Q4)** or **E2B (Q4)**; resumable downloads with progress, SHA-256 verification, delete, upstream revision check |
 | **Settings** | Theme, motion, how Surya and Gemma share the GPU, and config/folder locations |
 | **Logs** | Live session events, filterable and copyable |
 | **About** | App and engine versions, detected GPU, bundled CLI path, credits, and licenses |
@@ -251,7 +254,8 @@ identifiers, heading hierarchy, lists, and grounded figure descriptions.
 |---|---|---:|---|
 | **Surya 2.5** (`Q8_0` + `mmproj`) | `datalab-to/surya-ocr-2.5-gguf` | ~0.84 GB | Tables, formulas, scans, figure labels (optional `BF16` weights: ~1.18 GB) |
 | **Surya layout** (`rf-detr` + order) | `datalab-to/surya_layout2` | ~0.14 GB | Page blocks, labels, reading order (runs in-process via `candle`) |
-| **Gemma 4 E4B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E4B-it-qat-GGUF` | ~5.27 GB | Figure descriptions and guarded LLM pass |
+| **Gemma 4 E4B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E4B-it-qat-GGUF` | ~5.27 GB | Default: figure descriptions and guarded LLM pass (Q4) |
+| **Gemma 4 E2B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E2B-it-qat-GGUF` | ~3.67 GB | Optional: lighter, faster alternative (always Q4, never Q2) |
 | **Official `llama.cpp`** | `ggml-org/llama.cpp` | ~0.60 GB | Local model server (CUDA 13.5 / Vulkan / Metal) |
 
 ---
@@ -317,13 +321,16 @@ sift convert folder/ -o out/ --recursive         # mirror subfolders; skips alre
 sift engine check                                # check for a newer official llama.cpp release
 sift engine update                               # download, verify, switch (previous build kept)
 sift engine rollback                             # switch back to the previous engine build
-sift models status                               # installed status, sizes, SHA-256 verification
+sift models status                               # installed status, active Gemma, sizes, SHA-256
+sift models use e2b                              # switch active Gemma model (e4b or e2b, both Q4)
+sift models download gemma-4-e2b-qat             # download the optional Gemma 4 E2B (Q4) model
 sift config show                                 # inspect active settings (docs/settings.md)
 ```
 
 | Flag | Effect |
 |---|---|
 | `--pages 1-5,137` | Convert only specific 1-based pages or ranges |
+| `--gemma e4b\|e2b` | Override the Gemma 4 Q4 model for this run |
 | `--no-llm` | Skip Gemma's LLM pass (keep figure descriptions) |
 | `--describer off` | Skip figure descriptions |
 | `--mode full-ocr` | Have Surya read every page via OCR, ignoring the text layer |

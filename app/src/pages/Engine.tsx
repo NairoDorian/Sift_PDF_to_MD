@@ -15,6 +15,7 @@ import {
   engineAction,
   engineBusy,
   engineLog,
+  gemmaModel,
   installEngine,
   lastOutput,
   openPath,
@@ -29,9 +30,9 @@ import {
    release list is read when the user presses Check (or at start-up, when that is turned on);
    nothing downloads before Install or Update. */
 
-const SERVER_INFO: [string, string, string][] = [
-  ["surya", "Surya", "Surya 2.5 — starts on the first table, formula, or scanned page"],
-  ["gemma", "Gemma", "Gemma 4 E4B — starts on the first image description or LLM pass"],
+const SERVER_INFO: [string, string, () => string][] = [
+  ["surya", "Surya", () => "Surya 2.5 — starts on the first table, formula, or scanned page"],
+  ["gemma", "Gemma", () => `Gemma 4 ${gemmaModel().toUpperCase()} (Q4) — starts on the first image description or LLM pass`],
 ];
 
 /** One model server: its state, and on demand the command Sift starts it with (read-only) and the
@@ -139,6 +140,11 @@ export default function Engine(): JSX.Element {
   const e = () => engine();
   const isMac = () => e()?.platform === "macos";
   const busy = () => engineBusy() || converting() || anyModelDownloading();
+  const backendMismatch = () => {
+    const a = e()?.active;
+    const b = e()?.backend;
+    return !!a && !!b && b !== "auto" && !a.endsWith(`-${b}`);
+  };
   const backends = () => {
     const b = isMac() ? ["metal", "auto"] : ["cuda-13.5", "vulkan", "cpu", "auto"];
     const newer = check()?.newer_cuda;
@@ -153,7 +159,7 @@ export default function Engine(): JSX.Element {
       />
 
       <div class="box">
-        <div class="stats">
+        <div class="stats four">
           <div>
             <div class="stat-label">Active build</div>
             <div class="stat-value">{e()?.active ?? "None"}</div>
@@ -194,19 +200,22 @@ export default function Engine(): JSX.Element {
         <Setting
           title="Latest official build"
           desc={
-            <Show when={check()} fallback={checking() ? "Checking GitHub releases..." : "Not checked yet."}>
+            <Show when={check()} fallback={checking() ? "Checking GitHub releases..." : backendMismatch() ? `Active build uses a different backend — click Install or Check now for ${e()?.backend}.` : "Not checked yet."}>
               {(c) => (
                 <span>
                   <span class="mono">{c().newest}</span> · {c().published} · {mb(c().size)} ·{" "}
                   <span class={c().update_available ? "accent-text" : "ok-text"}>{c().update_available ? "Update available" : "Up to date"}</span>
+                  <Show when={checking()}>
+                    <span class="muted"> · Checking for newer builds...</span>
+                  </Show>
                 </span>
               )}
             </Show>
           }
         >
-          <Show when={!e()?.active || check()?.update_available}>
+          <Show when={!e()?.active || check()?.update_available || backendMismatch()}>
             <button class="btn primary" disabled={busy() || !e() || !settings()?.folders.engine_dir} onClick={() => void installEngine()}>
-              <Icon name="download" size={14} /> {e()?.active ? "Update" : "Install"}
+              <Icon name="download" size={14} /> {!e()?.active || backendMismatch() ? "Install" : "Update"}
             </button>
           </Show>
         </Setting>
@@ -263,7 +272,7 @@ export default function Engine(): JSX.Element {
 
         <Group title="Model servers">
           <For each={SERVER_INFO}>
-            {([id, label, desc]) => <ServerRow id={id} label={label} desc={desc} command={serverLines().list.find((c) => c.model === id)} commandError={serverLines().error} />}
+            {([id, label, desc]) => <ServerRow id={id} label={label} desc={desc()} command={serverLines().list.find((c) => c.model === id)} commandError={serverLines().error} />}
           </For>
           <div class="setting compact">
             <span class="small muted">Model servers stop automatically when idle and always close when Sift exits.</span>

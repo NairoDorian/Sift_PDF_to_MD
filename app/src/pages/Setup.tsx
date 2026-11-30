@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 import { Icon } from "../components/Icon";
-import { Callout, FolderSetting, PageHead, Progress, Setting, Toggle } from "../components/ui";
+import { Callout, FolderSetting, PageHead, Progress, Seg, Setting, Toggle } from "../components/ui";
 import { gb, mb } from "../lib/format";
 import {
   anyModelDownloading,
@@ -10,16 +10,18 @@ import {
   downloadingModels,
   engineBusy,
   engineLog,
+  gemmaModel,
   installEngine,
   modelNote,
   modelProgress,
-  models,
   overview,
   ready,
+  requiredModels,
   saveSetting,
   setPage,
   settings,
   setupSteps,
+  type GemmaModel,
 } from "../lib/store";
 
 /* First run (MASTER_PLAN section 9): the two folders, llama.cpp, the models. Nothing is downloaded
@@ -41,13 +43,14 @@ function Step(props: { n: number; title: string; done: boolean; current: boolean
 export default function Setup(): JSX.Element {
   const steps = () => setupSteps();
   const current = () => steps().findIndex((d) => !d);
-  const total = () => models().reduce((a, m) => a + m.size, 0);
-  const missing = () => models().filter((m) => !m.installed);
+  const req = () => requiredModels();
+  const total = () => req().reduce((a, m) => a + m.size, 0);
+  const missing = () => req().filter((m) => !m.installed);
   return (
     <div class="page">
       <PageHead
         title="Set up Sift"
-        desc="Sift runs two local models through official llama.cpp builds: Surya 2.5 reads tables, formulas, and scans; Gemma 4 E4B describes images and refines structure. You choose where files are stored, and nothing is downloaded until you click a button."
+        desc="Sift runs two local models through official llama.cpp builds: Surya 2.5 reads tables, formulas, and scans; Gemma 4 (E4B or E2B, Q4) describes images and refines structure. You choose where files are stored, and nothing is downloaded until you click a button."
       />
       <Show when={ready()}>
         <Callout
@@ -68,7 +71,7 @@ export default function Setup(): JSX.Element {
         </Step>
         <Step n={2} title="Choose the models folder" done={steps()[1]} current={current() === 1}>
           <div class="box">
-            <FolderSetting kind="models" title="Models folder" desc={`Surya 2.5, its layout model, and Gemma 4 E4B: about ${gb(total())} total.`} />
+            <FolderSetting kind="models" title="Models folder" desc={`Surya 2.5, its layout model, and Gemma 4 ${gemmaModel().toUpperCase()} (Q4): about ${gb(total())} total.`} />
           </div>
         </Step>
         <Step n={3} title="Install llama.cpp" done={steps()[2]} current={current() === 2}>
@@ -109,15 +112,33 @@ export default function Setup(): JSX.Element {
           </div>
         </Step>
         <Step n={4} title="Download the models" done={steps()[3]} current={current() === 3}>
+          <div class="box">
+            <Setting
+              compact
+              title="Gemma model (Q4)"
+              desc={gemmaModel() === "e2b" ? "E2B (Q4_K_XL, ~3.7 GB): lighter and faster" : "E4B (Q4_K_XL, ~5.3 GB): default, higher accuracy"}
+            >
+              <Seg<GemmaModel>
+                label="Gemma model"
+                disabled={anyModelDownloading()}
+                value={gemmaModel()}
+                options={[
+                  { value: "e4b", label: "E4B (Q4)" },
+                  { value: "e2b", label: "E2B (Q4)" },
+                ]}
+                onChange={(v) => void saveSetting("gemma", "model", v)}
+              />
+            </Setting>
+          </div>
           <div class="row">
             <Show when={missing().length} fallback={<span class="badge ok">All ready</span>}>
               <button class="btn primary" disabled={!overview()?.models_dir || engineBusy() || anyModelDownloading()} onClick={() => void downloadModel("all")}>
-                <Icon name="download" size={14} /> Download {missing().length === models().length ? "all models" : `${missing().length} missing`} ({gb(missing().reduce((a, m) => a + m.size, 0))})
+                <Icon name="download" size={14} /> Download {missing().length === req().length ? "models" : `${missing().length} missing`} ({gb(missing().reduce((a, m) => a + m.size, 0))})
               </button>
             </Show>
           </div>
           <div class="stack">
-            <For each={models()} keyed={(m) => m.id}>
+            <For each={req()} keyed={(m) => m.id}>
               {(m) => {
                 const p = () => modelProgress()[m().id];
                 const busy = () => !!p() || !!downloadingModels()[m().id];

@@ -21,9 +21,9 @@ pub struct Cli {
 enum Cmd {
     /// Convert a PDF or a folder of PDFs to Markdown (+ images, descriptions, report).
     /// `sift <pdf|folder>` works too.
-    Convert(ConvertArgs),
+    Convert(Box<ConvertArgs>),
     /// A new machine in one command: set the folders, install the newest llama.cpp build,
-    /// download and verify surya, its layout model and Gemma
+    /// download and verify surya, its layout model and Gemma (E4B or E2B, Q4)
     Setup {
         /// where the llama.cpp builds go (saved in the settings)
         #[arg(long)]
@@ -31,6 +31,9 @@ enum Cmd {
         /// where the models go (saved in the settings)
         #[arg(long)]
         models_dir: Option<PathBuf>,
+        /// which Gemma 4 Q4 model to use: e4b (default) or e2b (lighter, faster)
+        #[arg(long, value_parser = ["e4b", "e2b"])]
+        gemma: Option<String>,
         /// also download llama.cpp's CUDA runtime package (default: only when no CUDA toolkit is found)
         #[arg(long)]
         with_cudart: bool,
@@ -40,7 +43,7 @@ enum Cmd {
         #[command(subcommand)]
         what: EngineCmd,
     },
-    /// surya 2.5, its layout model and Gemma 4 E4B: pinned, sha256-checked, in the models folder you chose
+    /// surya 2.5, its layout model and Gemma 4 (E4B or E2B, Q4): pinned, sha256-checked, in the models folder you chose
     Models {
         #[command(subcommand)]
         what: ModelsCmd,
@@ -88,6 +91,9 @@ struct ConvertArgs {
     /// image descriptions: gemma (default) or off
     #[arg(long, value_parser = ["gemma", "off"])]
     describer: Option<String>,
+    /// Gemma 4 Q4 model for this run: e4b (default) or e2b (lighter, faster)
+    #[arg(long, value_parser = ["e4b", "e2b"])]
+    gemma: Option<String>,
     /// same as --describer off
     #[arg(long)]
     no_describe: bool,
@@ -174,14 +180,19 @@ enum ModelsCmd {
     Status,
     /// Newer revisions upstream (shown only; Sift keeps its pinned, tested revision)
     Check,
-    /// Download a model (or all) at its pinned revision, resumable, sha256-checked
+    /// Download a model (or all required models) at its pinned revision, resumable, sha256-checked
     Download {
-        /// all | surya-2.5 | surya-layout | gemma-4-e4b-qat
+        /// all (required) | surya-2.5 | surya-layout | gemma-4-e4b-qat | gemma-4-e2b-qat
         #[arg(default_value = "all")]
         id: String,
         /// an optional variant, e.g. surya-2.5 --quant BF16
         #[arg(long)]
         quant: Option<String>,
+    },
+    /// Choose the active Gemma 4 Q4 model (saved in settings): e4b or e2b
+    Use {
+        #[arg(value_parser = ["e4b", "e2b"])]
+        model: String,
     },
     /// Re-check the sha256 of the files on disk
     Verify {
@@ -228,8 +239,8 @@ pub fn run_cli<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Result<i3
     }
     let cli = Cli::parse_from(args);
     match cli.cmd {
-        Cmd::Convert(a) => return convert(a),
-        Cmd::Setup { engine_dir, models_dir, with_cudart } => setup(engine_dir, models_dir, with_cudart)?,
+        Cmd::Convert(a) => return convert(*a),
+        Cmd::Setup { engine_dir, models_dir, gemma, with_cudart } => setup(engine_dir, models_dir, gemma, with_cudart)?,
         Cmd::Engine { what } => return engine(what),
         Cmd::Models { what } => models(what)?,
         Cmd::Config { what } => config(what)?,
@@ -390,7 +401,6 @@ fn engine(what: EngineCmd) -> Result<i32> {
 fn models(what: ModelsCmd) -> Result<()> {
     use sift_core::models as m;
     let gb = |b: u64| b as f64 / 1e9;
-    let pick = |id: &str| -> Result<Vec<m::Entry>> { if id == "all" { m::all() } else { Ok(vec![m::get(id)?]) } };
     let progress = || {
         let last = Mutex::new((String::new(), 0u64));
         move |file: &str, phase: &str, done: u64, total: u64| {
@@ -405,11 +415,20 @@ fn models(what: ModelsCmd) -> Result<()> {
     };
     match what {
         ModelsCmd::Status => {
+            let cfg = Config::load(None).unwrap_or_default();
+            let active_gemma = sift_core::brain::catalog_id(&cfg.gemma.model);
             for e in m::all()? {
                 let s = e.status();
                 let state =
                     if s.installed { "installed".to_string() } else { format!("missing {}", s.missing.join(", ")) };
-                println!("{:<16} {:>5.2} GB  {:<10} {}  [{}]", s.id, gb(s.size), state, s.name, s.license);
+                let tag = if s.id == active_gemma {
+                    " (active)"
+                } else if s.id.starts_with("gemma-") {
+                    " (optional)"
+                } else {
+                    ""
+                };
+                println!("{:<16} {:>5.2} GB  {:<10} {}{tag}  [{}]", s.id, gb(s.size), state, s.name, s.license);
             }
             match sift_core::paths::models_dir() {
                 Ok(d) => println!("models folder: {}", d.display()),
@@ -434,15 +453,37 @@ fn models(what: ModelsCmd) -> Result<()> {
         }
         ModelsCmd::Download { id, quant } => {
             sift_core::paths::models_dir()?;
-            for e in pick(&id)? {
+            let list = if id == "all" { m::required(&Config::load(None)?)? } else { vec![m::get(&id)?] };
+            for e in list {
                 eprintln!("{} ({:.2} GB)", e.name, gb(e.size()));
                 m::download(&e, quant.as_deref(), &progress())?;
                 println!("{} ready in {}", e.name, e.dir()?.display());
             }
         }
+        ModelsCmd::Use { model } => {
+            let mut cfg = Config::load_saved()?;
+            cfg.set("gemma.model", &model)?;
+            cfg.save()?;
+            let id = sift_core::brain::catalog_id(&cfg.gemma.model);
+            let e = m::get(id)?;
+            println!("active Gemma model: {} ({})", e.name, id);
+            if !e.missing().is_empty() {
+                println!("not downloaded yet: sift models download {id}");
+            }
+        }
         ModelsCmd::Verify { id } => {
+            let list = if id == "all" {
+                let cfg = Config::load(None)?;
+                let req = m::required_ids(&cfg);
+                m::all()?
+                    .into_iter()
+                    .filter(|e| req.contains(&e.id.as_str()) || e.dir().is_ok_and(|d| d.exists()))
+                    .collect()
+            } else {
+                vec![m::get(&id)?]
+            };
             let mut bad = 0;
-            for e in pick(&id)? {
+            for e in list {
                 for (f, ok) in m::verify(&e, &|_, _, _, _| {})? {
                     bad += !ok as usize;
                     println!("{:<16} {:<40} {}", e.id, f, if ok { "ok" } else { "MISSING OR DAMAGED" });
@@ -490,12 +531,23 @@ fn config(what: ConfigCmd) -> Result<()> {
     Ok(())
 }
 
-fn setup(engine_dir: Option<PathBuf>, models_dir: Option<PathBuf>, with_cudart: bool) -> Result<()> {
+fn setup(
+    engine_dir: Option<PathBuf>,
+    models_dir: Option<PathBuf>,
+    gemma: Option<String>,
+    with_cudart: bool,
+) -> Result<()> {
     if let Some(p) = engine_dir {
         println!("engine folder: {}", set_folder(&p, true)?.display());
     }
     if let Some(p) = models_dir {
         println!("models folder: {}", set_folder(&p, false)?.display());
+    }
+    if let Some(g) = gemma {
+        let mut cfg = Config::load_saved()?;
+        cfg.set("gemma.model", &g)?;
+        cfg.save()?;
+        println!("gemma model: {}", cfg.gemma.model);
     }
     let (e, m) = (sift_core::paths::engine_dir(), sift_core::paths::models_dir());
     if e.is_err() || m.is_err() {
@@ -531,6 +583,9 @@ fn convert(a: ConvertArgs) -> Result<i32> {
     }
     if a.no_llm {
         cfg.llm.enabled = false;
+    }
+    if let Some(g) = a.gemma {
+        cfg.gemma.model = g;
     }
     let describer =
         if a.no_describe { "off".to_string() } else { a.describer.unwrap_or_else(|| cfg.convert.describer.clone()) };

@@ -63,8 +63,8 @@ pub struct Runtime {
     pub log_dir: PathBuf,
     /// surya 2.5: tables, formulas, broken or scanned text, labels inside figures
     pub surya: Option<Arc<ModelService>>,
-    /// Gemma 4 E4B: descriptions and the LLM pass; its service waits at the gate surya's opens
-    /// when it stops (one model at a time on the GPU)
+    /// Gemma 4 (E4B or E2B, Q4): descriptions and the LLM pass; its service waits at the gate
+    /// surya's opens when it stops (one model at a time on the GPU)
     pub brain: Option<Arc<ModelService>>,
     pub detector: Option<Arc<LayoutDetector>>,
     pub engine: String,
@@ -160,10 +160,11 @@ impl Runtime {
                     let missing = v.missing(&cfg.gemma);
                     if !missing.is_empty() {
                         return Err(anyhow!(
-                            "{} files missing in {}: {:?}. Download them: sift models download gemma-4-e4b-qat",
+                            "{} files missing in {}: {:?}. Download them: sift models download {}",
                             v.name,
                             v.folder.display(),
-                            missing
+                            missing,
+                            v.catalog_id
                         ));
                     }
                     Some(Arc::new(brain::make_server(&cfg.gemma, b, &log_dir, on_state(events.clone()))))

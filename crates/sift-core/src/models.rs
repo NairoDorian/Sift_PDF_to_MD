@@ -1,8 +1,9 @@
-//! The three models (MASTER_PLAN section 7): surya 2.5, surya's layout model and Gemma 4 E4B.
-//! Each is pinned in `catalog/<id>.toml` (repository, revision, every file with its size and
-//! sha256) and lives in `<models folder>\<folder>\`. Downloads come from the model's own
-//! Hugging Face repository at the pinned revision, resume after an interruption and are checked
-//! against sha256; nothing is downloaded before the user chose the models folder.
+//! The pinned models (MASTER_PLAN section 7): surya 2.5, surya's layout model, and Gemma 4
+//! (E4B or E2B, always QAT Q4_K_XL — never Q2). Each is pinned in `catalog/<id>.toml`
+//! (repository, revision, every file with its size and sha256) and lives in
+//! `<models folder>\<folder>\`. Downloads come from the model's own Hugging Face repository at the
+//! pinned revision, resume after an interruption and are checked against sha256; nothing is
+//! downloaded before the user chose the models folder.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -100,6 +101,17 @@ impl Entry {
     }
 }
 
+fn display_order(id: &str) -> (u8, &str) {
+    let rank = match id {
+        "surya-2.5" => 0,
+        "surya-layout" => 1,
+        "gemma-4-e4b-qat" => 2,
+        "gemma-4-e2b-qat" => 3,
+        _ => 4,
+    };
+    (rank, id)
+}
+
 pub fn all() -> Result<Vec<Entry>> {
     let dir = crate::paths::catalog_dir();
     let mut out = Vec::new();
@@ -114,6 +126,7 @@ pub fn all() -> Result<Vec<Entry>> {
         let s = std::fs::read_to_string(&p)?;
         out.push(toml::from_str::<Entry>(&s).with_context(|| format!("catalog entry {}", p.display()))?);
     }
+    out.sort_by(|a, b| display_order(&a.id).cmp(&display_order(&b.id)));
     Ok(out)
 }
 
@@ -121,7 +134,29 @@ pub fn get(id: &str) -> Result<Entry> {
     all()?
         .into_iter()
         .find(|p| p.id == id)
-        .ok_or_else(|| anyhow!("no model '{id}' (have: surya-2.5, surya-layout, gemma-4-e4b-qat)"))
+        .ok_or_else(|| anyhow!("no model '{id}' (have: surya-2.5, surya-layout, gemma-4-e4b-qat, gemma-4-e2b-qat)"))
+}
+
+/// The three models needed for the active `[gemma] model` choice: surya 2.5, surya's layout model,
+/// and the selected Gemma 4 Q4 variant (E4B or E2B).
+pub fn required_ids(cfg: &crate::config::Config) -> [&'static str; 3] {
+    ["surya-2.5", "surya-layout", crate::brain::catalog_id(&cfg.gemma.model)]
+}
+
+/// Catalog entries for [`required_ids`], in display order.
+pub fn required(cfg: &crate::config::Config) -> Result<Vec<Entry>> {
+    let ids = required_ids(cfg);
+    let all = all()?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let e = all
+            .iter()
+            .find(|x| x.id == id)
+            .cloned()
+            .ok_or_else(|| anyhow!("required model '{id}' missing from catalog"))?;
+        out.push(e);
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -310,4 +345,38 @@ pub fn upstream_revision(e: &Entry) -> Result<String> {
     }
     let v: serde_json::Value = r.json()?;
     v["sha"].as_str().map(String::from).ok_or_else(|| anyhow!("{url}: no revision in the answer"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_loads_and_gemma_is_q4_only() {
+        let entries = all().expect("load catalog");
+        let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, vec!["surya-2.5", "surya-layout", "gemma-4-e4b-qat", "gemma-4-e2b-qat"]);
+
+        for e in &entries {
+            for f in e.files.iter().chain(e.optional.iter()) {
+                assert_eq!(f.sha256.len(), 64, "bad sha256 length for {}/{}", e.id, f.file);
+                assert!(f.sha256.chars().all(|c| c.is_ascii_hexdigit()), "non-hex sha256 for {}/{}", e.id, f.file);
+                assert!(
+                    !f.file.to_ascii_lowercase().contains("q2"),
+                    "Q2 quantization is forbidden in catalog: {}/{}",
+                    e.id,
+                    f.file
+                );
+            }
+            if e.id.starts_with("gemma-") {
+                assert!(e.files.iter().any(|f| f.file.contains("UD-Q4_K_XL.gguf")), "expected UD-Q4_K_XL in {}", e.id);
+                assert!(e.optional.is_empty(), "no optional quants expected in {}", e.id);
+            }
+        }
+
+        let mut cfg = crate::config::Config::default();
+        assert_eq!(required_ids(&cfg), ["surya-2.5", "surya-layout", "gemma-4-e4b-qat"]);
+        cfg.gemma.model = "e2b".into();
+        assert_eq!(required_ids(&cfg), ["surya-2.5", "surya-layout", "gemma-4-e2b-qat"]);
+    }
 }
