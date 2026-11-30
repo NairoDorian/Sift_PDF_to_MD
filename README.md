@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark.svg">
-  <img alt="Sift: PDFs to Markdown you can trust" src="docs/brand/banner-light.svg" width="100%">
+  <img alt="Sift: PDFs to Markdown MD for Free on your own Computer — Linux, MacOS & Windows" src="docs/brand/banner-light.svg" width="100%">
 </picture>
 
 <p align="center">
