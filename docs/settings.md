@@ -18,7 +18,7 @@ file > the defaults below. Flags apply to one run only and never change the file
 
 | Key | Default | Meaning |
 |---|---|---|
-| `lane` | `"auto"` | `auto` (follows this build's lane: `release` for stable releases, `dev` for dev/preview builds), `release` (official Semantic Versioning releases only), or `dev` (dev/preview builds and stable releases). Legacy `channel` key is also accepted. |
+| `lane` | `"auto"` | `auto` (follows this build's lane: `release` for stable releases, `dev` for dev builds), `release` (official Semantic Versioning releases: `1.0.0`, `1.0.1`, `1.1.0`), or `dev` (dev builds `X.Y.Z-dev.N` plus stable releases). Legacy `channel` key is also accepted. |
 | `check_at_startup` | `false` | Check GitHub Releases for a newer Sift build when the window opens and show a dot on Settings when one is available. Never downloads unless `download_in_background` is also on. |
 | `download_in_background` | `false` | When a startup check finds a newer Sift build on a self-updating install, download and SHA-256 verify it quietly so **Restart to install** is instant. |
 | `reopen_after_restart` | `true` | Remember the current page, selected PDF/folder, and run options across an update or rollback restart. |

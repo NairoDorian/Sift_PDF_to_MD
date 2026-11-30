@@ -4,7 +4,7 @@
 set -eu
 
 REPO="NairoDorian/Sift_PDF_to_MD"
-LANE="${SIFT_LANE:-${SIFT_CHANNEL:-dev}}"
+LANE="${SIFT_LANE:-${SIFT_CHANNEL:-release}}"
 case "$LANE" in
   release|stable) LANE="release" ;;
   *) LANE="dev" ;;

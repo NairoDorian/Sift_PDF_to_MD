@@ -1,7 +1,53 @@
 # Changelog
 
-Sift's releases. The release workflow (`.github/workflows/release.yml`) takes a release's notes
-from its section here.
+Sift's releases follow **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** starting from `1.0.0`:
+- **MAJOR** (`2.0.0`): breaking changes to CLI, settings, or output format
+- **MINOR** (`1.1.0`): new backward-compatible features
+- **PATCH** (`1.0.1`): bug fixes, accuracy/UI polish, and small improvements
+- **Dev builds lane** (`X.Y.Z-dev.N`, e.g. `1.0.1-dev.1`, `1.1.0-dev.1`): preview builds ahead of the
+  next numbered release (no `alpha`/`beta` tags going forward; matches the **Dev builds** lane)
+
+The release workflow (`.github/workflows/release.yml`) takes a release's notes from its section here.
+
+## 1.0.0 (2026-11-30)
+
+First stable public release of **Sift**: local-only PDF-to-Markdown conversion checked against the
+PDF's own text layer, with extracted 300 DPI images, grounded figure descriptions, a verification
+report, one-line installation, and one-click in-app self-updates.
+
+**Core pipeline & accuracy**
+- Rust core + CLI (`sift`) + desktop app (`Sift`, Tauri 3 + SolidJS 2) running two local model
+  families on official `ggml-org/llama.cpp` builds: **Surya 2.5** (+ `rf-detr` layout) and
+  **Gemma 4 E4B (Q4)** or optional **Gemma 4 E2B (Q4)** (always `UD-Q4_K_XL`, never Q2).
+- Ahead of `marker` across all seven reference hardware datasheets (515 pages), guarded by a
+  14/14 byte-identical golden suite.
+- Fits comfortably in 8 GB VRAM with sequential model scheduling, immediate cancellation, and
+  kill-on-close process supervision so no model server outlives Sift.
+
+**In-app self-updater, two update lanes & one-line installers**
+- **Two update lanes (`Settings > App updates`):** Choose **Releases** (official Semantic
+  Versioning releases: `1.0.0`, `1.0.1`, `1.1.0`) or **Dev builds** (early preview builds ahead of
+  stable releases).
+- **One-click update & 15-second crash rollback:** Verified SHA-256 download, out-of-tree helper,
+  atomic swap preserving `.previous`, `uninstall.exe`, `portable`, and `Data/`, automatic rollback
+  on startup crash, inline **Roll back**, session restore, and post-restart outcome banner.
+- **Windows *Installed apps* sync:** Automatically keeps `DisplayVersion` and `EstimatedSize` in
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sift` in sync after updates and on
+  startup (strictly guarded by `InstallLocation` so tests and portable installs never touch the
+  registry).
+- **One-line installers:** `scripts/install/install.ps1` (Windows per-user, no admin) and
+  `scripts/install/install.sh` (Linux/macOS), verified against `sift-release.json`.
+- **Live verified:** Tested end-to-end from `1.0.0-beta.3` → `1.0.0-beta.4` → `1.0.0` through
+  GitHub Releases and the real desktop UI.
+
+**System health diagnostics (`sift doctor`) & UI polish**
+- Added `sift doctor [--online]` and **About > System health & drivers** with on-demand NVIDIA
+  WHQL driver and CUDA toolkit update advisories (reports only, never auto-installs).
+- Centered symmetrical `SiftFlow` live sifting animation, subtle UI micro-animations, live
+  CPU/RAM/GPU/VRAM meters, typed `tauri-specta` IPC, and cross-platform builds (Windows primary,
+  Linux `.deb`/`.AppImage`, macOS Apple Silicon `.dmg`).
+
+Zero new dependencies added. Conversion output is 14/14 byte-identical on the golden suite.
 
 ## 1.0.0-beta.4 (2026-11-30)
 

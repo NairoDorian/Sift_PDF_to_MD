@@ -49,10 +49,13 @@ Two local models do the work on your GPU through official `ggml-org/llama.cpp` b
 
 ![Sift converting a 23-page hardware datasheet locally: pipeline stages, live sieve, GPU and VRAM meters, and saved options](docs/brand/screenshot.png)
 
-> **Release `v1.0.0-beta.4`:** Windows x64 is the primary tested platform (one-line installer,
-> per-user NSIS installer, and one-click in-app self-updater with 15-second crash rollback).
-> Linux x64 (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers are also built and
-> shipped with this release; feedback and platform bug reports are welcome.
+> **Release `v1.0.0` (First Stable Release):** Windows x64 is the primary tested platform (one-line
+> per-user installer, NSIS installer, and one-click two-lane in-app self-updater with 15-second
+> crash rollback). Linux x64 (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers
+> are also built and shipped with every release. Sift follows **Semantic Versioning 2.0.0
+> (`MAJOR.MINOR.PATCH`)** — patches and small fixes ship as `1.0.1`, new features as `1.1.0`,
+> breaking changes as `2.0.0`, and preview builds on the **Dev builds** lane ship as `X.Y.Z-dev.N`
+> (for example, `1.0.1-dev.1`).
 
 ---
 
@@ -144,25 +147,28 @@ page 21, table: PDF text not in surya's table: 'S0', 'EIA-481-D', 'standard.'
 irm https://raw.githubusercontent.com/NairoDorian/Sift_PDF_to_MD/main/scripts/install/install.ps1 | iex
 ```
 
-Downloads the newest verified Windows archive (`sift-release.json` + SHA-256 check), installs Sift
-per-user into `%LOCALAPPDATA%\Sift` with a Start Menu shortcut and *Installed apps* entry, and opens
-Sift. Future updates happen in one click from **Settings &rarr; App updates** (~0.3 s swap with
-automatic 15-second crash rollback and one-click **Roll back**).
+Downloads the newest verified stable Windows archive (`sift-release.json` + SHA-256 check),
+installs Sift per-user into `%LOCALAPPDATA%\Sift` with a Start Menu shortcut and *Installed apps*
+entry, and opens Sift. Future updates happen in one click from **Settings &rarr; App updates**
+(~0.3 s swap with automatic 15-second crash rollback and one-click **Roll back**), with a choice
+of two update lanes: **Releases** (official Semantic Versioning builds: `1.0.0`, `1.0.1`, `1.1.0`)
+or **Dev builds** (`X.Y.Z-dev.N`, e.g. `1.0.1-dev.1`; opt in via `$env:SIFT_LANE = 'dev'` in the
+one-liner or from **Settings**).
 
 *(Linux / macOS one-liner: `curl -fsSL https://raw.githubusercontent.com/NairoDorian/Sift_PDF_to_MD/main/scripts/install/install.sh | sh`.)*
 
 ### Direct installers
 
 Or download the installer for your platform from the
-[**Releases page (`v1.0.0-beta.4`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases)
+[**Releases page (`v1.0.0`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases)
 (every artifact ships with a `.sha256` checksum, a unified `sift-release.json` manifest, and the
 bundled `sift` CLI binary — the **About** page shows its path):
 
 | Platform | Package | Status | Notes |
 |---|---|---|---|
-| **Windows (x64)** | `Sift_1.0.0-beta.4_x64-setup.exe` · `Sift_1.0.0-beta.4_win-x64.zip` | Primary / tested | Per-user NSIS installer or portable zip; both support one-click in-app self-updates |
-| **Linux (x64)** | `Sift_1.0.0-beta.4_amd64.deb` · `Sift_1.0.0-beta.4_amd64.AppImage` | Experimental (`beta`) | Debian/Ubuntu `.deb` or portable `.AppImage` |
-| **macOS (Apple Silicon)** | `Sift_1.0.0-beta.4_aarch64.dmg` | Experimental (`beta`) | Drag `Sift.app` to Applications |
+| **Windows (x64)** | `Sift_1.0.0_x64-setup.exe` · `Sift_1.0.0_win-x64.zip` | Primary / tested | Per-user NSIS installer or portable zip; both support one-click two-lane self-updates |
+| **Linux (x64)** | `Sift_1.0.0_amd64.deb` · `Sift_1.0.0_amd64.AppImage` | Community preview | Debian/Ubuntu `.deb` or portable `.AppImage` |
+| **macOS (Apple Silicon)** | `Sift_1.0.0_aarch64.dmg` | Community preview | Drag `Sift.app` to Applications |
 
 ### First-run setup
 
@@ -190,8 +196,8 @@ bundled `sift` CLI binary — the **About** page shows its path):
 - **Windows:** The installer is not code-signed yet. If Windows SmartScreen warns about an
   unrecognized app, click **More info &rarr; Run anyway** (you can verify the `.sha256` file from
   the release first).
-- **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0-beta.4_amd64.deb`
-- **Linux (`.AppImage`):** `chmod +x Sift_1.0.0-beta.4_amd64.AppImage && ./Sift_1.0.0-beta.4_amd64.AppImage`
+- **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0_amd64.deb`
+- **Linux (`.AppImage`):** `chmod +x Sift_1.0.0_amd64.AppImage && ./Sift_1.0.0_amd64.AppImage`
 - **macOS:** The `.dmg` is not notarized with an Apple Developer ID yet. After dragging `Sift.app`
   to `/Applications`, if macOS reports the app is damaged or from an unidentified developer, clear
   the quarantine flag once:

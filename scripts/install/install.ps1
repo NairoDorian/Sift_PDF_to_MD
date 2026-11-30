@@ -19,7 +19,7 @@
     $ProgressPreference = 'SilentlyContinue'
 
     $Repo = 'NairoDorian/Sift_PDF_to_MD'
-    $rawLane = if ($env:SIFT_LANE) { $env:SIFT_LANE } elseif ($env:SIFT_CHANNEL) { $env:SIFT_CHANNEL } else { 'dev' }
+    $rawLane = if ($env:SIFT_LANE) { $env:SIFT_LANE } elseif ($env:SIFT_CHANNEL) { $env:SIFT_CHANNEL } else { 'release' }
     $Lane = switch ($rawLane.Trim().ToLowerInvariant()) {
         'release' { 'release' }
         'stable'  { 'release' }

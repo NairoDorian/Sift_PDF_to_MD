@@ -230,7 +230,11 @@ export default function SettingsPage(): JSX.Element {
         <Show when={status()?.previous_version && status()?.can_self_update}>
           <Setting
             compact
-            title={`Roll back to v${status()!.previous_version}`}
+            title={
+              /^\d/.test(status()!.previous_version!)
+                ? `Roll back to v${status()!.previous_version}`
+                : `Roll back to ${status()!.previous_version}`
+            }
             desc="Restore the previous installed version kept in .previous (your settings, engine, and models stay untouched)"
           >
             <ConfirmButton

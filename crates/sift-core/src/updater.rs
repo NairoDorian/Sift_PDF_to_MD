@@ -422,7 +422,10 @@ fn parse_version(raw: &str) -> Option<ParsedVersion> {
     let s = s.split('+').next().unwrap_or(s);
     let (core, pre_str) = match s.split_once('-') {
         Some((c, p)) => (c, Some(p)),
-        None => (s, None),
+        None => match s.split_once(".dev.") {
+            Some((c, n)) => (c, Some(if n.is_empty() { "dev" } else { &s[c.len() + 1..] })),
+            None => (s, None),
+        },
     };
     let mut parts = core.split('.');
     let major = parts.next()?.parse().ok()?;
@@ -1211,8 +1214,8 @@ mod os {
     use anyhow::{Context, Result, bail};
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, KEY_WRITE, REG_DWORD, REG_SZ, RegCloseKey, RegCreateKeyExW,
-        RegDeleteTreeW, RegOpenKeyExW, RegSetValueExW,
+        HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WRITE, REG_DWORD, REG_SZ, RegCloseKey,
+        RegCreateKeyExW, RegDeleteTreeW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
     };
     use windows_sys::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, WaitForSingleObject,
@@ -1301,14 +1304,73 @@ mod os {
         }
     }
 
-    /// Update `DisplayVersion` in HKCU Uninstall if Sift is registered there (covers both NSIS
-    /// and `sift install` installations).
-    pub fn update_uninstall_version(version: &str) {
+    fn dir_size_kb(dir: &Path) -> u32 {
+        fn walk(p: &Path, skip_root_prev: bool) -> u64 {
+            let Ok(rd) = std::fs::read_dir(p) else { return 0 };
+            let mut sum = 0u64;
+            for entry in rd.flatten() {
+                if skip_root_prev && entry.file_name().to_string_lossy().eq_ignore_ascii_case(super::PREVIOUS_DIR) {
+                    continue;
+                }
+                let path = entry.path();
+                if path.is_dir() {
+                    sum = sum.saturating_add(walk(&path, false));
+                } else if let Ok(m) = entry.metadata() {
+                    sum = sum.saturating_add(m.len());
+                }
+            }
+            sum
+        }
+        (walk(dir, true) / 1024).min(u32::MAX as u64) as u32
+    }
+
+    fn normalize_win_path(p: &str) -> String {
+        p.trim().trim_matches('"').trim_end_matches(['\\', '/']).to_ascii_lowercase()
+    }
+
+    unsafe fn read_reg_sz(hkey: HKEY, name: &str) -> Option<String> {
+        let wname = wide(name);
+        let mut ty: u32 = 0;
+        let mut len: u32 = 0;
+        if unsafe { RegQueryValueExW(hkey, wname.as_ptr(), std::ptr::null(), &mut ty, std::ptr::null_mut(), &mut len) }
+            != 0
+            || ty != REG_SZ
+            || len < 2
+        {
+            return None;
+        }
+        let mut buf = vec![0u16; (len as usize).div_ceil(2)];
+        if unsafe {
+            RegQueryValueExW(hkey, wname.as_ptr(), std::ptr::null(), &mut ty, buf.as_mut_ptr() as *mut u8, &mut len)
+        } != 0
+        {
+            return None;
+        }
+        let nul = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..nul]))
+    }
+
+    /// Update `DisplayVersion` and `EstimatedSize` in HKCU Uninstall ONLY when the registered
+    /// `InstallLocation` matches `install_dir` (so unit tests, sandboxes, and portable installs
+    /// never clobber a per-user installation's Windows *Installed apps* entry).
+    pub fn update_uninstall_version(install_dir: &Path, version: &str) {
+        if cfg!(test) {
+            return;
+        }
         let subkey = wide(UNINSTALL_SUBKEY);
         let mut hkey: HKEY = std::ptr::null_mut();
         unsafe {
-            if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_SET_VALUE, &mut hkey) == 0 {
-                set_reg_sz(hkey, "DisplayVersion", version);
+            if RegOpenKeyExW(HKEY_CURRENT_USER, subkey.as_ptr(), 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &mut hkey) == 0 {
+                let matches_location = read_reg_sz(hkey, "InstallLocation").is_some_and(|loc| {
+                    normalize_win_path(&loc) == normalize_win_path(&install_dir.display().to_string())
+                });
+                if matches_location {
+                    set_reg_sz(hkey, "DisplayVersion", version);
+                    let kb = dir_size_kb(install_dir);
+                    if kb > 0 {
+                        set_reg_dword(hkey, "EstimatedSize", kb);
+                    }
+                }
                 RegCloseKey(hkey);
             }
         }
@@ -1327,6 +1389,9 @@ mod os {
     }
 
     pub fn register_install(install_dir: &Path, version: &str) -> Vec<String> {
+        if cfg!(test) {
+            return Vec::new();
+        }
         let mut notes = Vec::new();
         let subkey = wide(UNINSTALL_SUBKEY);
         let mut hkey: HKEY = std::ptr::null_mut();
@@ -1352,6 +1417,7 @@ mod os {
             } else {
                 format!("\"{}\" uninstall", install_dir.join("sift.exe").display())
             };
+            let kb = dir_size_kb(install_dir);
             unsafe {
                 set_reg_sz(hkey, "DisplayName", "Sift");
                 set_reg_sz(hkey, "DisplayVersion", version);
@@ -1362,6 +1428,9 @@ mod os {
                 set_reg_sz(hkey, "UninstallString", &uninstall_cmd);
                 set_reg_dword(hkey, "NoModify", 1);
                 set_reg_dword(hkey, "NoRepair", 1);
+                if kb > 0 {
+                    set_reg_dword(hkey, "EstimatedSize", kb);
+                }
                 RegCloseKey(hkey);
             }
         } else {
@@ -1448,7 +1517,7 @@ mod os {
             .with_context(|| format!("spawning {}", exe.display()))
     }
 
-    pub fn update_uninstall_version(_version: &str) {}
+    pub fn update_uninstall_version(_install_dir: &Path, _version: &str) {}
     pub fn register_install(_install_dir: &Path, _version: &str) -> Vec<String> {
         Vec::new()
     }
@@ -1468,6 +1537,16 @@ pub fn wait_for_exit(pid: u32, expected_started: Option<u64>, timeout: Duration)
 
 pub fn spawn_detached(exe: &Path, args: &[OsString]) -> Result<Child> {
     os::spawn_detached(exe, args)
+}
+
+/// Keep Windows *Installed apps* (`DisplayVersion` and `EstimatedSize`) in sync with the running
+/// per-user installation on startup. No-op in tests, sandboxes, dev builds, portable mode, and
+/// non-Windows platforms.
+pub fn sync_installed_version() {
+    if cfg!(test) || is_sandbox() || is_dev_build() || crate::paths::portable_dir().is_some() {
+        return;
+    }
+    os::update_uninstall_version(&active_install_dir(), build_info::VERSION);
 }
 
 // ---- apply (executed by the out-of-tree helper) ---------------------------------------------
@@ -1539,8 +1618,8 @@ pub fn apply(plan: &ApplyPlan) -> Result<()> {
         }
     };
 
-    if !is_sandbox() {
-        os::update_uninstall_version(&final_version);
+    if !cfg!(test) && !is_sandbox() {
+        os::update_uninstall_version(&plan.install_dir, &final_version);
     }
 
     // Write outcome BEFORE launching so the reopened window reads it immediately.
@@ -1599,8 +1678,8 @@ pub fn apply(plan: &ApplyPlan) -> Result<()> {
                             return Err(rb_err);
                         }
                     };
-                    if !is_sandbox() {
-                        os::update_uninstall_version(&prev_ver);
+                    if !cfg!(test) && !is_sandbox() {
+                        os::update_uninstall_version(&plan.install_dir, &prev_ver);
                     }
                     let _ = write_outcome(
                         &plan.updates_dir,
@@ -1773,7 +1852,14 @@ mod tests {
         assert_eq!(compare_versions("1.0.0-beta.2", "1.0.0-beta.10"), Ordering::Less);
         assert_eq!(compare_versions("1.0.0-beta.3", "1.0.0"), Ordering::Less);
         assert_eq!(compare_versions("v1.0.0", "1.0.0"), Ordering::Equal);
+        assert_eq!(compare_versions("1.0.0", "1.0.1-dev.1"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.1-dev.1", "1.0.1-dev.2"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.1-dev.2", "1.0.1"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.1.dev.1", "1.0.1.dev.2"), Ordering::Less);
+        assert_eq!(compare_versions("1.0.1.dev.2", "1.0.1"), Ordering::Less);
         assert_eq!(compare_versions("1.0.1", "1.0.0"), Ordering::Greater);
+        assert_eq!(compare_versions("1.0.1", "1.1.0-dev.1"), Ordering::Less);
+        assert_eq!(compare_versions("1.1.0-dev.1", "1.1.0"), Ordering::Less);
         assert_eq!(compare_versions("2.0.0-alpha.1", "1.9.9"), Ordering::Greater);
     }
 

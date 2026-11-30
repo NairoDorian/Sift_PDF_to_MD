@@ -1091,6 +1091,8 @@ fn main() {
             if let Ok(dir) = app.path().resource_dir() {
                 sift_core::paths::set_resource_dir(dir);
             }
+            // Keep Windows Installed apps DisplayVersion in sync with the running per-user install.
+            sift_core::updater::sync_installed_version();
             // before any event: a typed event finds its name through what is mounted here
             ipc.mount_events(app);
             start_meters(app.handle().clone());
