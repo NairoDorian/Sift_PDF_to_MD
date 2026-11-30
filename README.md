@@ -83,8 +83,7 @@ Two local models do the work on your GPU through official `ggml-org/llama.cpp` b
 
 ## What you get
 
-Converting `Wio-LR2021 Module Datasheet.pdf` produces a self-contained folder ready for reading,
-version control, or feeding to an AI assistant:
+Converting `Wio-LR2021 Module Datasheet.pdf` produces a self-contained folder ready for **Obsidian**, version control, reading, or feeding to an AI assistant:
 
 ```text
 Wio-LR2021 Module Datasheet/
@@ -95,6 +94,17 @@ Wio-LR2021 Module Datasheet/
     ├── p005-diagram-01.png
     └── ...
 ```
+
+![Before and after: a datasheet page with merged headers and a plot converted locally into a searchable Obsidian note](docs/brand/before-after-obsidian.png)
+
+<details>
+<summary>See a split-page table automatically merged into clean Markdown (pages 4–5 &rarr; unified pipe table)</summary>
+
+![Before and after: a 22-pin table split across two PDF pages merged into a single Markdown pipe table with page headers and footers removed](docs/brand/before-after-markdown.png)
+
+</details>
+
+> **Obsidian & local vaults:** Drop any converted folder (or convert a whole PDF library with `sift convert folder/ -o vault/ --recursive`) straight into your Obsidian vault. Images use relative `images/...` links, running headers/footers are stripped, and pipe tables are emitted by default (select **Tables &rarr; Pipe** or `--tables markdown` if you want pure pipe tables even for merged cells). Everything stays 100% offline.
 
 **Real excerpt from `Wio-LR2021 Module Datasheet.md`:**
 
@@ -301,7 +311,7 @@ PDF ─┬─► 1. Text layer (pdfium + pdftext) ──────────
      └─► 2. Layout (rf-detr) ─► 3. Surya 2.5 (tables/scans) ─► 4. Ground-truth checks
                                                                │
                                                                ▼
-                                          5. Gemma 4 E4B (descriptions + guarded LLM pass)
+                                          5. Gemma 4 (descriptions + guarded LLM pass)
                                                                │
                                                                ▼
                                           6. Markdown + 300 DPI images + .sift-report.txt
@@ -316,9 +326,9 @@ PDF ─┬─► 1. Text layer (pdfium + pdftext) ──────────
 3. **Surya 2.5**: reads tables, formulas, scanned or broken text, and labels inside raster figures.
 4. **Ground-truth checks**: verifies every table value against the PDF text layer, restores missing
    cell text, resolves merged cells, and checks structure against page geometry.
-5. **Gemma 4 E4B**: writes figure descriptions grounded with the figure's own text and Surya's
-   labels, refines heading levels, merges split tables, restores missing formulas, and runs a
-   guarded review on unverified tables (refusing any edit not supported by the PDF).
+5. **Gemma 4 (`E2B` default or `E4B`)**: writes figure descriptions grounded with the figure's own
+   text and Surya's labels, refines heading levels, merges split tables, restores missing formulas,
+   and runs a guarded review on unverified tables (refusing any edit not supported by the PDF).
 6. **Output**: writes clean LF Markdown (pipe tables by default, HTML only for merged cells),
    300 DPI PNG figures, and `<name>.sift-report.txt` for anything left unresolved.
 
@@ -334,6 +344,8 @@ PDF ─┬─► 1. Text layer (pdfium + pdftext) ──────────
 | [docs/events.md](docs/events.md) | Structured JSONL progress event format (`--json`) |
 | [docs/AUDIT.md](docs/AUDIT.md) | Code review and audit checklist |
 | [AGENTS.md](AGENTS.md) | Hard rules, conventions, and the pre-commit development routine |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor setup, rules, and pre-commit checks |
+| [SECURITY.md](SECURITY.md) | Vulnerability reporting and release signature verification |
 
 ---
 
@@ -437,6 +449,12 @@ the optional GPU layout binary (`sift-core/cuda`, requires CUDA toolkit 13.4 + M
 - `uv run --no-project python -I bench/score.py <pdf> sift=out.md marker=marker.md`: Scorecard v2 —
   scores any number of Markdown outputs against a PDF's text layer (words/lines recovered, reading
   order, invented words/numbers, errors per 1,000 PDF words).
+
+---
+
+## Contributing & security
+
+Contributions, bug reports, and accuracy benchmarks are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request, and include `sift doctor` output and logs from `<output>/.sift/logs/` when filing a [bug report](../../issues/new?template=bug_report.yml). For security vulnerabilities or release signature verification, see [SECURITY.md](SECURITY.md).
 
 ---
 

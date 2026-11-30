@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation & Troubleshooting
+    url: https://github.com/NairoDorian/Sift_PDF_to_MD#readme
+    about: Check install instructions, SmartScreen/Gatekeeper notes, CLI flags, and benchmarks first.
+  - name: Security Vulnerability Report
+    url: https://github.com/NairoDorian/Sift_PDF_to_MD/security/policy
+    about: Please report security issues privately using the Security Policy instead of a public issue.

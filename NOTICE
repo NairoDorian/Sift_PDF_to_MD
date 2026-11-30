@@ -39,11 +39,13 @@ Other ported code:
 Model weights are not part of this repository; Sift downloads them from their own repositories
 into the folder the user chooses, under their own licenses:
   - surya 2.5 and surya_layout2 (datalab-to on Hugging Face): Datalab's modified OpenRAIL-M.
-  - Gemma 4 E4B (unsloth/gemma-4-E4B-it-qat-GGUF): Gemma terms of use.
+  - Gemma 4 E2B & E4B (unsloth/gemma-4-E2B-it-qat-GGUF, unsloth/gemma-4-E4B-it-qat-GGUF): Gemma
+    terms of use.
 llama.cpp (https://github.com/ggml-org/llama.cpp, MIT) is downloaded as official release builds,
 never bundled.
 
-The Windows installer ships pdfium.dll from pdfium-binaries (https://github.com/bblanchon/pdfium-binaries),
-build chromium/7891: PDFium is BSD-3-Clause (Copyright 2014 The PDFium Authors), the binary package
-MIT (Copyright 2014-2025 Benoit Blanchon); both licenses and those of PDFium's third-party parts
-are installed next to it, in licenses/pdfium/.
+Official installers and portable archives ship PDFium (`pdfium.dll` on Windows, `libpdfium.so` on
+Linux, `libpdfium.dylib` on macOS) from pdfium-binaries
+(https://github.com/bblanchon/pdfium-binaries), build chromium/7891: PDFium is BSD-3-Clause
+(Copyright 2014 The PDFium Authors), the binary package MIT (Copyright 2014-2025 Benoit Blanchon);
+both licenses and those of PDFium's third-party parts are installed next to it, in licenses/pdfium/.

@@ -2,8 +2,9 @@
 
 Guidance for AI coding assistants (and people) working on **Sift**: PDFs to Markdown with their
 images, image descriptions and a verification report, with two local models (surya 2.5 and
-Gemma 4 E4B) on official llama.cpp. Rust core + command line, Tauri 3 + SolidJS 2 + Bun window,
-Windows only for now. Structure and habits follow the maintainer's ZER0 app (`PROJECTS\Handy_V2\AGENTS.md`,
+Gemma 4) on official llama.cpp. Rust core + command line, Tauri 3 + SolidJS 2 + Bun window;
+Windows x64 is the primary tested platform, with Linux x64 and macOS Apple Silicon installers
+built in CI. Structure and habits follow the maintainer's ZER0 app (`PROJECTS\Handy_V2\AGENTS.md`,
 a fork of Handy); the lessons copied from it are marked "(ZER0)" below.
 
 Repository: <https://github.com/NairoDorian/Sift_PDF_to_MD> (public, Apache-2.0). Everything lives
@@ -17,10 +18,10 @@ for the first, Python version and V1 for this Rust version).
 
 ## Read first: the hard rules
 
-- **Two model families only: surya 2.5 and Gemma 4 (E4B default, or optional E2B — always Q4_K_XL,
+- **Two model families only: surya 2.5 and Gemma 4 (E2B default, or optional E4B — always Q4_K_XL,
   never Q2)** (plus surya's rf-detr layout model). Don't add, propose or keep code for other OCR
   models, Q2 quantizations, or a model hub (decided 2026-11-15 after measuring; E2B Q4 option
-  added 2026-11-30).
+  and default added 2026-11-30).
 - **Local only.** Converting never calls a network service; no API keys. The network is used only
   by explicit actions: `sift setup`, `sift engine check|update`, `sift models download|check`,
   their buttons, `scripts/update-deps.ts`.
@@ -148,7 +149,7 @@ Sift_PDF_to_MD/
     src-tauri/          main.rs (commands), ipc.rs (their types, the events), tauri.conf.json,
                         tauri.release.conf.json (installer resources), icons/
   .github/workflows/    release.yml: manual, builds the installer into a draft release
-  catalog/              surya-2.5.toml, surya-layout.toml, gemma-4-e4b-qat.toml: pinned files + sha256
+  catalog/              surya-2.5.toml, surya-layout.toml, gemma-4-e2b-qat.toml, gemma-4-e4b-qat.toml: pinned files + sha256
   prompts/              surya-2.5/ (surya's own, word for word), describe/ (figure prompts)
   tests/golden/         the golden set (docs/GOLDEN.md)
   bench/                golden/ (run.sh, compare.py), score.py + compare_marker.py (standard-library Python)

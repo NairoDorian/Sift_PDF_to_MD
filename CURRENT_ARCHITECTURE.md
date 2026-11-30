@@ -22,11 +22,11 @@ sift.exe / sift-app.exe              one Rust core (crates/sift-core), two front
  +-- llama-server children           official llama.cpp from the user's engine folder; started on
      |                               first use, stopped when idle, killed with Sift (Job Object)
      +-- surya 2.5        tables, formulas, broken or scanned text, figure labels
-     +-- Gemma 4 E4B      descriptions, the LLM pass (starts after surya stopped)
+     +-- Gemma 4 (E2B/E4B) descriptions, the LLM pass (starts after surya stopped)
 ```
 
 The models come from the user's models folder (`surya-ocr-2.5-gguf\`, `surya_layout2\`,
-`gemma-4-E4B-it-qat-GGUF\`); the folders are in the settings file (`docs/settings.md`). Every model
+`gemma-4-E2B-it-qat-GGUF\` default or `gemma-4-E4B-it-qat-GGUF\` optional); the folders are in the settings file (`docs/settings.md`). Every model
 answer can go through the **answer store** (`answers.rs`, `--answers`): key = sha256(model role,
 prompt, decoded pixels, max tokens, task); a stored answer is reused. The golden test replays one.
 
@@ -144,7 +144,7 @@ checked against the figure's own text (the trace counts confirmed and unconfirme
 
 ## 3. When Gemma is called, and with what
 
-Gemma 4 E4B (Unsloth's QAT GGUF) runs on its own llama-server, after surya has stopped.
+Gemma 4 (E2B Q4 default, or optional E4B Q4 — Unsloth's QAT GGUF) runs on its own llama-server, after surya has stopped.
 
 | when | input | output | settings |
 |---|---|---|---|

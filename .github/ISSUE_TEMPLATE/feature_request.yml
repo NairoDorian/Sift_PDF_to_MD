@@ -1,0 +1,35 @@
+name: Feature request or improvement
+description: Suggest an enhancement to conversion quality, CLI flags, Obsidian/Markdown output, or the desktop app
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement! Note that Sift intentionally keeps a focused design:
+        - **100% local & offline** conversion (no cloud APIs or API keys).
+        - **Two model families only** (**Surya 2.5** + **Gemma 4 E2B/E4B Q4** on official `llama.cpp` builds).
+        - **Accuracy first**: table tokens and outputs are verified against the PDF text layer where intact.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe your workflow (e.g. Obsidian vault, RAG ingestion, datasheets, scanned books) and what friction you ran into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should this work in the desktop app or CLI?
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds considered
+    validations:
+      required: false
