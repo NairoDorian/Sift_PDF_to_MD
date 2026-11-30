@@ -3,6 +3,17 @@
 Sift's releases. The release workflow (`.github/workflows/release.yml`) takes a release's notes
 from its section here.
 
+## 1.0.0-beta.4 (2026-11-30)
+
+Release candidate verification build for live end-to-end GUI auto-update testing (`1.0.0-beta.3`
+→ `1.0.0-beta.4`) across both update lanes (**Releases** and **Dev builds**), ahead of the final
+`1.0.0` release.
+
+- Verified live one-line Windows installation (`scripts/install/install.ps1` → `sift-release.json`
+  SHA-256 verification → `%LOCALAPPDATA%\Sift`) and in-app one-click self-update with 15-second
+  automatic crash rollback.
+- Zero new dependencies; conversion pipeline unchanged (14/14 byte-identical golden test).
+
 ## 1.0.0-beta.3 (2026-11-30)
 
 In-app two-lane self-updater and per-user auto-installer, one-line PowerShell and shell installers,

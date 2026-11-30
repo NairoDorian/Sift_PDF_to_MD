@@ -114,7 +114,7 @@ const SETTINGS_FILE = "C:\\Users\\you\\AppData\\Roaming\\com.nairodorian.sift\\s
 
 const handlers: MockCommandHandlers = {
   overview: () => ({
-    version: "1.0.0-beta.3",
+    version: "1.0.0-beta.4",
     short_commit: "70e8319",
     lane: "dev",
     settings_file: SETTINGS_FILE,
@@ -243,7 +243,7 @@ const handlers: MockCommandHandlers = {
     return true;
   },
   aboutInfo: () => ({
-    version: "1.0.0-beta.3",
+    version: "1.0.0-beta.4",
     short_commit: "70e8319",
     commit: "70e8319000000000000000000000000000000000",
     lane: "dev",
@@ -256,7 +256,7 @@ const handlers: MockCommandHandlers = {
     cpu_threads: 20,
   }),
   appUpdateStatus: () => ({
-    version: "1.0.0-beta.3",
+    version: "1.0.0-beta.4",
     commit: "70e8319000000000000000000000000000000000",
     short_commit: "70e8319",
     lane: "dev",
@@ -314,7 +314,7 @@ const handlers: MockCommandHandlers = {
   doctorCheck: async ({ online }) => {
     await wait(online ? 450 : 80);
     return {
-      version: "1.0.0-beta.3",
+      version: "1.0.0-beta.4",
       short_commit: "70e8319",
       lane: "dev",
       target: "x86_64-pc-windows-msvc",
