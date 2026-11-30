@@ -4,10 +4,13 @@ import {
   commands,
   events,
   inTauri,
+  type AppUpdateDone,
+  type AppUpdateProgress,
   type ConvertDone,
   type EngineAction,
   type EngineCheck,
   type EngineDone,
+  type InstallStatus,
   type Meters,
   type EngineStatus,
   type InputInfo,
@@ -15,11 +18,14 @@ import {
   type ModelProgress,
   type ModelStatus,
   type Overview,
+  type RestartSession,
   type Section,
   type ServerCommand,
   type ServerLog,
   type Settings,
   type SiftEvent,
+  type UpdateCheck,
+  type UpdateOutcome,
 } from "./api";
 import { fileName } from "./format";
 
@@ -61,10 +67,16 @@ export const ready = () => setupSteps().every(Boolean);
 
 export async function refresh(): Promise<void> {
   try {
-    const [o, e, s] = await Promise.all([commands.overview(), commands.engineStatus(), commands.settingsGet()]);
+    const [o, e, s, u] = await Promise.all([
+      commands.overview(),
+      commands.engineStatus(),
+      commands.settingsGet(),
+      commands.appUpdateStatus(),
+    ]);
     setOverview(o);
     setEngine(e);
     setSettings(s);
+    setAppUpdateStatus(u);
   } catch (err) {
     log("error", "app", `refresh: ${err}`);
   }
@@ -80,6 +92,9 @@ export async function saveSetting<S extends Section, K extends keyof Settings[S]
   // Switching backend invalidates a cached release check from the previous backend.
   if (section === "engine" && key === "backend") {
     setCheck(null);
+  }
+  if (section === "updates" && key === "lane") {
+    setAppUpdateCheck(null);
   }
   try {
     await commands.settingsSave(next);
@@ -421,6 +436,132 @@ export async function engineAction(action: EngineAction, build?: string) {
   }
 }
 
+// ---- Sift self-updates -------------------------------------------------------------------------
+
+export const [appUpdateStatus, setAppUpdateStatus] = createSignal<InstallStatus | null>(null);
+export const [appUpdateCheck, setAppUpdateCheck] = createSignal<UpdateCheck | null>(null);
+export const [appUpdateChecking, setAppUpdateChecking] = createSignal(false);
+export const [appUpdateDownloading, setAppUpdateDownloading] = createSignal(false);
+export const [appUpdateProgress, setAppUpdateProgress] = createSignal<AppUpdateProgress | null>(null);
+export const [appUpdateError, setAppUpdateError] = createSignal<string | null>(null);
+export const [appUpdateOutcome, setAppUpdateOutcome] = createSignal<UpdateOutcome | null>(null);
+export const [appUpdateInstalling, setAppUpdateInstalling] = createSignal(false);
+let installAfterStage = false;
+
+export const appUpdateAvailable = () => !!appUpdateCheck()?.update_available;
+export const appUpdateStaged = () => {
+  const staged = appUpdateStatus()?.staged_version;
+  if (staged) return staged;
+  const c = appUpdateCheck();
+  return c?.already_staged ? c.latest_version : null;
+};
+
+export function dismissUpdateOutcome() {
+  setAppUpdateOutcome(null);
+}
+
+function currentRestartSession(): RestartSession {
+  const ro = runOptions();
+  return {
+    page: page(),
+    input: input(),
+    pages: ro.pages,
+    recursive: ro.recursive,
+    force: ro.force,
+    output: ro.output,
+  };
+}
+
+export async function checkAppUpdate(opts?: { quiet?: boolean; autoDownload?: boolean }) {
+  if (appUpdateChecking()) return;
+  setAppUpdateChecking(true);
+  setAppUpdateError(null);
+  try {
+    const c = await commands.appUpdateCheck();
+    setAppUpdateCheck(c);
+    if (opts?.autoDownload && c.update_available && c.can_self_update && !c.already_staged && !appUpdateDownloading()) {
+      void downloadAppUpdate();
+    }
+  } catch (err) {
+    if (opts?.quiet) log("warn", "update", `Startup update check skipped: ${err}`);
+    else {
+      setAppUpdateError(String(err));
+      log("error", "update", `Check failed: ${err}`);
+    }
+  }
+  setAppUpdateChecking(false);
+}
+
+export async function downloadAppUpdate() {
+  if (appUpdateDownloading()) return;
+  setAppUpdateDownloading(true);
+  setAppUpdateError(null);
+  setAppUpdateProgress({ phase: "downloading", done: 0, total: appUpdateCheck()?.download_size ?? 0 });
+  try {
+    await commands.appUpdateDownload();
+  } catch (err) {
+    setAppUpdateDownloading(false);
+    setAppUpdateProgress(null);
+    installAfterStage = false;
+    setAppUpdateError(String(err));
+    log("error", "update", String(err));
+  }
+}
+
+export async function installAppUpdate() {
+  if (appUpdateInstalling()) return;
+  setAppUpdateInstalling(true);
+  setAppUpdateError(null);
+  try {
+    await commands.appUpdateInstall(currentRestartSession());
+  } catch (err) {
+    setAppUpdateInstalling(false);
+    setAppUpdateError(String(err));
+    log("error", "update", String(err));
+  }
+}
+
+export async function oneClickAppUpdate() {
+  if (appUpdateStaged()) {
+    await installAppUpdate();
+    return;
+  }
+  installAfterStage = true;
+  await downloadAppUpdate();
+}
+
+export async function rollbackAppUpdate() {
+  if (appUpdateInstalling()) return;
+  setAppUpdateInstalling(true);
+  setAppUpdateError(null);
+  try {
+    await commands.appUpdateRollback(currentRestartSession());
+  } catch (err) {
+    setAppUpdateInstalling(false);
+    setAppUpdateError(String(err));
+    log("error", "update", String(err));
+  }
+}
+
+function onAppUpdateDone(e: AppUpdateDone) {
+  setAppUpdateDownloading(false);
+  setAppUpdateProgress(null);
+  const autoInstall = installAfterStage;
+  installAfterStage = false;
+  if (!e.ok) {
+    setAppUpdateError(e.error ?? "Update download failed.");
+    log("error", "update", e.error ?? "Update download failed.");
+    return;
+  }
+  log("ok", "update", `Sift v${e.version ?? ""} downloaded, verified (SHA-256), and ready to install.`);
+  setAppUpdateCheck((c) => (c ? { ...c, already_staged: true } : c));
+  void refresh().then(() => {
+    if (autoInstall && !converting() && !engineBusy() && !anyModelDownloading()) {
+      void installAppUpdate();
+    }
+  });
+}
+
 // ---- the models ---------------------------------------------------------------------------------
 
 export const [modelProgress, setModelProgress] = createSignal<Record<string, ModelProgress>>({});
@@ -622,6 +763,9 @@ export async function start(): Promise<void> {
   void events.engineCheck.listen((e) => setCheck(e.payload));
   void events.modelProgress.listen((e) => setModelProgress((m) => ({ ...m, [e.payload.id]: e.payload })));
   void events.modelDone.listen((e) => onModelDone(e.payload));
+  void events.appUpdateCheck.listen((e) => setAppUpdateCheck(e.payload));
+  void events.appUpdateProgress.listen((e) => setAppUpdateProgress(e.payload));
+  void events.appUpdateDone.listen((e) => onAppUpdateDone(e.payload));
 
   // a PDF or a folder dropped anywhere on the window goes to the Convert page
   if (inTauri) {
@@ -636,12 +780,31 @@ export async function start(): Promise<void> {
     });
   }
 
-  void refresh().then(() => {
+  void commands.takeUpdateOutcome().then((outcome) => {
+    if (!outcome) return;
+    setAppUpdateOutcome(outcome);
+    log(outcome.ok ? "ok" : "warn", "update", outcome.message);
+  }, () => {});
+
+  const sessionPromise = commands.takeRestartSession().catch(() => null);
+
+  void refresh().then(async () => {
     const o = overview();
-    if (!ready()) setPage("setup");
-    // Opt-in startup update check runs after listeners are mounted so the result is never lost.
+    const sess = await sessionPromise;
+    if (sess) {
+      const validPages: Page[] = ["setup", "convert", "engine", "models", "settings", "logs", "about"];
+      if (validPages.includes(sess.page as Page)) setPage(sess.page as Page);
+      setRunOptions({ pages: sess.pages, recursive: sess.recursive, force: sess.force, output: sess.output });
+      if (sess.input) void chooseInput(sess.input);
+    } else if (!ready()) {
+      setPage("setup");
+    }
+    // Opt-in startup update checks run after listeners are mounted so results are never lost.
     if (o?.check_at_startup && o.engine_dir && !check() && !checking()) {
       void checkEngine();
+    }
+    if (o?.app_check_at_startup && !appUpdateCheck() && !appUpdateChecking()) {
+      void checkAppUpdate({ quiet: true, autoDownload: o.app_download_in_background });
     }
   });
   if (import.meta.env.DEV && !inTauri) {

@@ -178,12 +178,39 @@ impl Default for EngineSettings {
     }
 }
 
+/// In-app Sift updates (never contacts the network unless checked by hand or opted into).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(default)]
+pub struct UpdatesSettings {
+    /// `auto` (follows this build's lane: `release` for stable releases, `dev` for dev builds) | `release` | `dev`
+    #[serde(alias = "channel")]
+    pub lane: String,
+    /// Check GitHub Releases for a newer Sift build when the window starts.
+    pub check_at_startup: bool,
+    /// When an update is found, download and verify it in the background so "Restart to install" is instant.
+    pub download_in_background: bool,
+    /// Restore the active page and selected PDF/folder after an update restart.
+    pub reopen_after_restart: bool,
+}
+impl Default for UpdatesSettings {
+    fn default() -> Self {
+        UpdatesSettings {
+            lane: "auto".into(),
+            check_at_startup: false,
+            download_in_background: false,
+            reopen_after_restart: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type), serde(rename = "Settings"))]
 #[serde(default)]
 pub struct Config {
     pub folders: Folders,
     pub engine: EngineSettings,
+    pub updates: UpdatesSettings,
     pub convert: Convert,
     pub surya: Surya,
     pub gemma: Gemma,
@@ -260,6 +287,16 @@ impl Config {
             self.gemma.model = norm.to_string();
             return Ok(());
         }
+        if sec == "updates" && (k == "lane" || k == "channel") {
+            let norm = match val.trim().to_ascii_lowercase().as_str() {
+                "auto" => "auto",
+                "release" | "stable" => "release",
+                "dev" | "beta" => "dev",
+                _ => return Err(anyhow!("updates.lane must be 'release', 'dev', or 'auto'")),
+            };
+            self.updates.lane = norm.to_string();
+            return Ok(());
+        }
         let mut v = serde_json::to_value(&*self)?;
         let obj = v.get_mut(sec).and_then(|s| s.as_object_mut()).ok_or_else(|| anyhow!("no section [{sec}]"))?;
         let cur = obj.get(k).ok_or_else(|| anyhow!("no key {k} in [{sec}]"))?;
@@ -314,5 +351,22 @@ mod tests {
         assert_eq!(cfg.gemma.model, "e4b");
         assert!(cfg.set("gemma.model", "q2").is_err());
         assert!(cfg.set("gemma.model", "e2b-q2").is_err());
+    }
+
+    #[test]
+    fn set_updates_lane_validates_values() {
+        let mut cfg = Config::default();
+        assert_eq!(cfg.updates.lane, "auto");
+        cfg.set("updates.lane", "DEV").expect("dev allowed");
+        assert_eq!(cfg.updates.lane, "dev");
+        cfg.set("updates.lane", "release").expect("release allowed");
+        assert_eq!(cfg.updates.lane, "release");
+        cfg.set("updates.channel", "beta").expect("legacy alias allowed");
+        assert_eq!(cfg.updates.lane, "dev");
+        cfg.set("updates.channel", "stable").expect("legacy alias allowed");
+        assert_eq!(cfg.updates.lane, "release");
+        cfg.set("updates.lane", "auto").expect("auto allowed");
+        assert_eq!(cfg.updates.lane, "auto");
+        assert!(cfg.set("updates.lane", "nightly").is_err());
     }
 }

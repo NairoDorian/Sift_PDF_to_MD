@@ -22,6 +22,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -54,11 +58,34 @@ jobs:
       - name: Stage Windows artifacts
         shell: bash
         run: |
+          v=$(grep -m1 -o '"version": "[^"]*"' app/src-tauri/tauri.conf.json | cut -d'"' -f4)
           mkdir -p dist-artifacts
           for f in target/release/bundle/nsis/*-setup.exe; do
             cp "$f" dist-artifacts/
           done
-          (cd dist-artifacts && for f in *-setup.exe; do sha256sum "$f" > "$f.sha256"; done)
+          # Portable Windows x64 zip matching the exact NSIS install layout (used by in-app self-update & install.ps1)
+          stage="$RUNNER_TEMP/sift-win-x64"
+          rm -rf "$stage"
+          mkdir -p "$stage/licenses/pdfium"
+          cp target/release/sift-app.exe target/release/sift.exe runtime/pdfium/pdfium.dll "$stage/"
+          cp LICENSE "$stage/LICENSE.txt"
+          cp NOTICE "$stage/NOTICE.txt"
+          cp runtime/pdfium/LICENSE "$stage/licenses/pdfium/LICENSE"
+          cp -r runtime/pdfium/licenses/* "$stage/licenses/pdfium/"
+          cp -r prompts "$stage/prompts"
+          cp -r catalog "$stage/catalog"
+          PY="$(command -v python || command -v python3)"
+          "$PY" - "$stage" "dist-artifacts/Sift_${v}_win-x64.zip" <<'PY'
+          import os, sys, zipfile
+          src, out = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for root, _, files in os.walk(src):
+                  for name in sorted(files):
+                      full = os.path.join(root, name)
+                      rel = os.path.relpath(full, src).replace("\\", "/")
+                      zf.write(full, rel)
+          PY
+          (cd dist-artifacts && for f in *-setup.exe *_win-x64.zip; do sha256sum "$f" > "$f.sha256"; done)
           ls -la dist-artifacts
 
       - uses: actions/upload-artifact@v4
@@ -196,10 +223,74 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH: ${{ inputs.publish }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           v="${{ steps.version.outputs.v }}"
           notes="$RUNNER_TEMP/notes.md"
           awk -v v="$v" '/^## /{p = ($2 == v)} p' CHANGELOG.md > "$notes"
+          python3 - "$v" "$notes" dist-artifacts <<'PY'
+          import datetime, hashlib, json, os, sys
+          version, notes_path, art_dir = sys.argv[1], sys.argv[2], sys.argv[3]
+          tag = f"v{version}"
+          repo = os.environ["GITHUB_REPOSITORY"]
+          commit = os.environ.get("GITHUB_SHA", "")
+          lane = "dev" if "-" in version else "release"
+          published = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+          notes = open(notes_path, encoding="utf-8").read().strip() if os.path.exists(notes_path) else ""
+
+          def classify(name):
+              low = name.lower()
+              if low.endswith(".sha256") or low == "sift-release.json":
+                  return None
+              if low.endswith("_win-x64.zip"):
+                  return "windows-x64-portable"
+              if low.endswith("-setup.exe"):
+                  return "windows-x64-nsis"
+              if low.endswith(".deb"):
+                  return "linux-x64-deb"
+              if low.endswith(".appimage"):
+                  return "linux-x64-appimage"
+              if low.endswith(".dmg"):
+                  return "macos-arm64-dmg"
+              return None
+
+          assets = []
+          for name in sorted(os.listdir(art_dir)):
+              target = classify(name)
+              if not target:
+                  continue
+              full = os.path.join(art_dir, name)
+              h = hashlib.sha256()
+              with open(full, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              assets.append({
+                  "target": target,
+                  "file": name,
+                  "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
+                  "size": os.path.getsize(full),
+                  "sha256": h.hexdigest(),
+              })
+
+          manifest = {
+              "version": version,
+              "tag": tag,
+              "lane": lane,
+              "channel": lane,
+              "commit": commit,
+              "published": published,
+              "notes": notes,
+              "url": f"https://github.com/{repo}/releases/tag/{tag}",
+              "assets": assets,
+          }
+          out = os.path.join(art_dir, "sift-release.json")
+          with open(out, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          print(f"wrote {out} with {len(assets)} assets")
+          PY
+          python3 -m json.tool dist-artifacts/sift-release.json > /dev/null
           flags=()
           if [ "$PUBLISH" != "true" ]; then
             flags+=(--draft)

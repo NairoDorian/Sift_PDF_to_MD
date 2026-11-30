@@ -35,6 +35,7 @@ const fresh = demo === "setup";
 const settings: Settings = {
   folders: { engine_dir: fresh ? "" : "D:\\Sift\\engine", models_dir: fresh ? "" : "D:\\Sift\\models" },
   engine: { backend: "cuda-13.5", check_at_startup: false, include_cudart: "auto" },
+  updates: { lane: "auto", check_at_startup: false, download_in_background: false, reopen_after_restart: true },
   convert: { mode: "hybrid", image_dpi: 300, tables: "auto", keep_headers: false, describer: "gemma", layout_batch: 8, pages: "" },
   surya: { model: "q8_0", parallel: 6, ctx_per_slot: 12288 },
   gemma: {
@@ -69,6 +70,8 @@ const state = {
   installed: { "surya-2.5": !fresh, "surya-layout": !fresh, "gemma-4-e4b-qat": !fresh, "gemma-4-e2b-qat": false } as Record<string, boolean>,
   settings,
   cancel: false,
+  stagedAppVersion: null as string | null,
+  previousAppVersion: "1.0.0-beta.2" as string | null,
 };
 
 const MODELS: Omit<ModelStatus, "installed" | "missing" | "folder">[] = [
@@ -111,7 +114,9 @@ const SETTINGS_FILE = "C:\\Users\\you\\AppData\\Roaming\\com.nairodorian.sift\\s
 
 const handlers: MockCommandHandlers = {
   overview: () => ({
-    version: "1.0.0-beta.2",
+    version: "1.0.0-beta.3",
+    short_commit: "70e8319",
+    lane: "dev",
     settings_file: SETTINGS_FILE,
     portable: false,
     engine_dir: state.engineDir,
@@ -119,6 +124,8 @@ const handlers: MockCommandHandlers = {
     engine_active: state.engineActive,
     models: models(),
     check_at_startup: state.settings.engine.check_at_startup,
+    app_check_at_startup: state.settings.updates.check_at_startup,
+    app_download_in_background: state.settings.updates.download_in_background,
   }),
   engineStatus: () => ({
     active: state.engineActive,
@@ -236,13 +243,139 @@ const handlers: MockCommandHandlers = {
     return true;
   },
   aboutInfo: () => ({
-    version: "1.0.0-beta.2",
+    version: "1.0.0-beta.3",
+    short_commit: "70e8319",
+    commit: "70e8319000000000000000000000000000000000",
+    lane: "dev",
+    target: "x86_64-pc-windows-msvc",
+    install_mode: "installed",
     settings: SETTINGS_FILE,
     exe_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
     gpus: [{ name: "NVIDIA GeForce RTX 4070 Laptop GPU", total_mib: 8188, used_mib: 1210, driver: "591.44" }],
     driver_cuda: "13.5",
     cpu_threads: 20,
   }),
+  appUpdateStatus: () => ({
+    version: "1.0.0-beta.3",
+    commit: "70e8319000000000000000000000000000000000",
+    short_commit: "70e8319",
+    lane: "dev",
+    target: "x86_64-pc-windows-msvc",
+    install_mode: "installed",
+    can_self_update: true,
+    reason: null,
+    install_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
+    staged_version: state.stagedAppVersion,
+    previous_version: state.previousAppVersion,
+  }),
+  appUpdateCheck: async () => {
+    await wait(350);
+    const ln = state.settings.updates.lane === "release" ? "release" : "dev";
+    const latest = ln === "release" ? "1.0.0" : "1.0.0-beta.4";
+    return {
+      current_version: "1.0.0-beta.3",
+      current_commit: "70e8319",
+      lane: ln,
+      latest_version: latest,
+      latest_tag: `v${latest}`,
+      latest_commit: "a4f9c21",
+      published: "2026-12-02",
+      notes: "In-app one-click self-update with 15-second crash rollback and system health diagnostics.",
+      release_url: `https://github.com/NairoDorian/Sift_PDF_to_MD/releases/tag/v${latest}`,
+      asset_file: `Sift_${latest}_win-x64.zip`,
+      asset_url: `https://github.com/NairoDorian/Sift_PDF_to_MD/releases/download/v${latest}/Sift_${latest}_win-x64.zip`,
+      asset_sha256: "a".repeat(64),
+      download_size: 26_400_000,
+      update_available: true,
+      can_self_update: true,
+      already_staged: state.stagedAppVersion === latest,
+    };
+  },
+  appUpdateDownload: () => {
+    void (async () => {
+      const total = 26_400_000;
+      for (let i = 1; i <= 8; i++) {
+        await wait(120);
+        await events.appUpdateProgress.emit({ phase: "downloading", done: (total * i) / 8, total });
+      }
+      await events.appUpdateProgress.emit({ phase: "verifying", done: total, total });
+      await wait(150);
+      await events.appUpdateProgress.emit({ phase: "extracting", done: 0, total: 0 });
+      await wait(150);
+      state.stagedAppVersion = "1.0.0-beta.4";
+      await events.appUpdateDone.emit({ ok: true, version: "1.0.0-beta.4", error: null });
+    })();
+    return null;
+  },
+  appUpdateInstall: () => null,
+  appUpdateRollback: () => null,
+  takeUpdateOutcome: () => null,
+  takeRestartSession: () => null,
+  doctorCheck: async ({ online }) => {
+    await wait(online ? 450 : 80);
+    return {
+      version: "1.0.0-beta.3",
+      short_commit: "70e8319",
+      lane: "dev",
+      target: "x86_64-pc-windows-msvc",
+      os: "windows",
+      arch: "x86_64",
+      cpu_threads: 20,
+      ram_total_mb: 32394,
+      install_mode: "installed",
+      install_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
+      items: [
+        { name: "Sift install", status: "ok", detail: "Per-user install (C:\\Users\\you\\AppData\\Local\\Sift)" },
+        { name: "PDFium", status: "ok", detail: "Found (chromium/7891)" },
+        { name: "Prompts & catalog", status: "ok", detail: "Bundled Surya 2.5 prompts and model catalog verified." },
+        { name: "llama.cpp engine", status: "ok", detail: "b12368-cuda-13.5 (backend cuda-13.5, detected cuda)" },
+        { name: "Models", status: "ok", detail: "All required models installed (Surya 2.5, layout, Gemma 4 E4B Q4)." },
+      ],
+      drivers: [
+        online
+          ? {
+              gpu_name: "NVIDIA GeForce RTX 4070 Laptop GPU",
+              installed: "591.44",
+              latest_version: "621.24",
+              latest_name: "GeForce Game Ready Driver",
+              released: "Thu Nov 12, 2026",
+              details_url: "https://www.nvidia.com/en-us/drivers/details/285321/",
+              status: "update_available",
+              summary: "NVIDIA 591.44 is behind GeForce Game Ready Driver 621.24 (released Thu Nov 12, 2026).",
+            }
+          : {
+              gpu_name: "NVIDIA GeForce RTX 4070 Laptop GPU",
+              installed: "591.44",
+              latest_version: null,
+              latest_name: null,
+              released: null,
+              details_url: null,
+              status: "offline",
+              summary: "NVIDIA GeForce RTX 4070 Laptop GPU (8.0 GB VRAM) · driver 591.44 (not checked online).",
+            },
+      ],
+      cuda: online
+        ? {
+            installed_toolkit: null,
+            driver_cuda: "13.5",
+            latest_version: "13.5.0",
+            released: "2026-11-04",
+            download_url: "https://developer.nvidia.com/cuda-downloads",
+            status: "not_installed",
+            summary: "No local CUDA toolkit installed (optional: Sift bundles llama.cpp's CUDA runtime automatically). Latest is 13.5.0 (released 2026-11-04).",
+          }
+        : {
+            installed_toolkit: null,
+            driver_cuda: "13.5",
+            latest_version: null,
+            released: null,
+            download_url: "https://developer.nvidia.com/cuda-downloads",
+            status: "offline",
+            summary: "No local toolkit; driver supports CUDA 13.5 (llama.cpp runtime is bundled automatically).",
+          },
+      app_update_summary: online ? "Update available: Sift v1.0.0-beta.4 (beta channel)." : null,
+    };
+  },
   openPath: () => null,
   revealPath: () => null,
   openUrl: () => null,

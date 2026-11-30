@@ -3,8 +3,8 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import { BrandMark } from "../components/Brand";
 import { Icon } from "../components/Icon";
 import { Group, PageHead, Setting } from "../components/ui";
-import { commands, type AboutInfo } from "../lib/api";
-import { engine, openUrl } from "../lib/store";
+import { commands, type AboutInfo, type DoctorReport } from "../lib/api";
+import { engine, openUrl, setPage } from "../lib/store";
 
 const REPO = "https://github.com/NairoDorian/Sift_PDF_to_MD";
 
@@ -20,25 +20,55 @@ const CREDITS: [string, string, string][] = [
 
 export default function About(): JSX.Element {
   const [info, setInfo] = createSignal<AboutInfo | null>(null);
+  const [doctor, setDoctor] = createSignal<DoctorReport | null>(null);
+  const [checkingDrivers, setCheckingDrivers] = createSignal(false);
+  const [doctorError, setDoctorError] = createSignal<string | null>(null);
+
   onSettled(() => {
     commands.aboutInfo().then(setInfo, () => setInfo(null));
+    // Offline local health check only — never touches the network on page open.
+    commands.doctorCheck(false).then(setDoctor, () => setDoctor(null));
   });
+
+  const checkDriversOnline = async () => {
+    if (checkingDrivers()) return;
+    setCheckingDrivers(true);
+    setDoctorError(null);
+    try {
+      setDoctor(await commands.doctorCheck(true));
+    } catch (err) {
+      setDoctorError(String(err));
+    }
+    setCheckingDrivers(false);
+  };
+
   return (
     <div class="page">
       <PageHead title="About" />
       <div class="panel hero">
         <BrandMark size={64} />
         <div class="stack" style={{ gap: "4px" }}>
-          <div class="row" style={{ gap: "12px", "align-items": "baseline" }}>
+          <div class="row" style={{ gap: "10px", "align-items": "baseline", "flex-wrap": "wrap" }}>
             <span class="wordmark">Sift</span>
             <span class="badge accent">{info()?.version ?? ""}</span>
+            <Show when={info()?.short_commit}>
+              <span class="mono small muted">{info()!.short_commit}</span>
+            </Show>
+            <Show when={info()?.lane}>
+              <span class="badge">{info()!.lane === "release" ? "release" : "dev"}</span>
+            </Show>
           </div>
           <span class="muted">PDFs to Markdown you can trust: every value checked against the PDF itself, every image kept and described, everything local. No account, no API key, no telemetry.</span>
         </div>
         <span class="spacer" />
-        <button class="btn" onClick={() => openUrl(REPO)}>
-          <Icon name="external" size={14} /> Repository
-        </button>
+        <div class="row" style={{ gap: "8px", "flex-shrink": "0" }}>
+          <button class="btn" onClick={() => setPage("settings")}>
+            <Icon name="refresh" size={14} /> Check for updates
+          </button>
+          <button class="btn" onClick={() => openUrl(REPO)}>
+            <Icon name="external" size={14} /> Repository
+          </button>
+        </div>
       </div>
 
       <div class="box">
@@ -71,10 +101,86 @@ export default function About(): JSX.Element {
         </div>
       </div>
 
+      <Group
+        title="System health & drivers"
+        aside={
+          <button class="btn sm" disabled={checkingDrivers()} onClick={() => void checkDriversOnline()}>
+            <Show when={checkingDrivers()} fallback={<Icon name="verify" size={13} />}>
+              <span class="spinner" />
+            </Show>
+            Check GPU driver & CUDA
+          </button>
+        }
+      >
+        <For each={doctor()?.items ?? []}>
+          {(item) => (
+            <Setting
+              compact
+              title={
+                <span class="row" style={{ gap: "8px" }}>
+                  <span class={["health-dot", item.status]} />
+                  {item.name}
+                </span>
+              }
+              desc={item.detail}
+            />
+          )}
+        </For>
+        <For each={doctor()?.drivers ?? []}>
+          {(d) => (
+            <Setting
+              compact
+              title={
+                <span class="row" style={{ gap: "8px" }}>
+                  <span class={["health-dot", d.status === "update_available" ? "warn" : d.status === "error" ? "error" : d.status === "offline" ? "info" : "ok"]} />
+                  GPU driver · {d.gpu_name.replace(/^NVIDIA (GeForce )?/, "")}
+                </span>
+              }
+              desc={d.summary}
+            >
+              <Show when={d.status === "update_available" && d.details_url}>
+                <button class="btn sm" onClick={() => openUrl(d.details_url!)}>
+                  <Icon name="external" size={13} /> NVIDIA drivers
+                </button>
+              </Show>
+            </Setting>
+          )}
+        </For>
+        <Show when={doctor()?.cuda}>
+          {(c) => (
+            <Setting
+              compact
+              title={
+                <span class="row" style={{ gap: "8px" }}>
+                  <span class={["health-dot", c().status === "update_available" ? "warn" : c().status === "error" ? "error" : c().status === "up_to_date" ? "ok" : "info"]} />
+                  CUDA toolkit
+                </span>
+              }
+              desc={c().summary}
+            >
+              <Show when={c().status === "update_available"}>
+                <button class="btn sm" onClick={() => openUrl(c().download_url)}>
+                  <Icon name="external" size={13} /> CUDA downloads
+                </button>
+              </Show>
+            </Setting>
+          )}
+        </Show>
+        <Show when={doctorError()}>
+          {(err) => (
+            <div class="setting compact">
+              <span class="small warn-text">Could not run online check: {err()}</span>
+            </div>
+          )}
+        </Show>
+      </Group>
+
       <Group title="Command line" aside={<Show when={info()?.exe_dir}><span class="small muted">CLI location: <span class="path">{info()?.exe_dir}</span></span></Show>}>
         <pre class="kbd-block">
           {`sift convert file.pdf -o out       the same converter, without the window
 sift convert folder -o out -r      a folder, its subfolders mirrored
+sift update check | install        check for and apply Sift updates (with rollback)
+sift doctor --online               check install health, GPU driver, and CUDA toolkit
 sift engine check | update         manage official llama.cpp builds
 sift models status                 check the pinned models
 sift config show                   show the settings shared with this window`}

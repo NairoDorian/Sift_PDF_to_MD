@@ -1,6 +1,19 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
-import { collapsed, converting, page, ready, refresh, setPage, setupSteps, toggleSidebar, updateAvailable, type Page } from "../lib/store";
+import {
+  appUpdateAvailable,
+  appUpdateStaged,
+  collapsed,
+  converting,
+  page,
+  ready,
+  refresh,
+  setPage,
+  setupSteps,
+  toggleSidebar,
+  updateAvailable,
+  type Page,
+} from "../lib/store";
 import { BrandMark, Lockup } from "./Brand";
 import { Icon, type IconName } from "./Icon";
 
@@ -44,6 +57,9 @@ export function Sidebar(): JSX.Element {
               </Show>
               <Show when={item.id === "engine" && updateAvailable()}>
                 <span class="pip" title="A newer llama.cpp build is available" />
+              </Show>
+              <Show when={item.id === "settings" && (appUpdateAvailable() || !!appUpdateStaged())}>
+                <span class="pip" title={appUpdateStaged() ? `Sift v${appUpdateStaged()} is ready to install` : "A newer version of Sift is available"} />
               </Show>
             </button>
           )}

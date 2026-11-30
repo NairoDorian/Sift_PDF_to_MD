@@ -24,6 +24,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
+static APP_UPDATE_BUSY: AtomicBool = AtomicBool::new(false);
 static CANCEL: LazyLock<Mutex<Option<Arc<AtomicBool>>>> = LazyLock::new(|| Mutex::new(None));
 static DOWNLOADING_MODELS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
@@ -35,6 +36,13 @@ struct BusyGuard;
 impl Drop for BusyGuard {
     fn drop(&mut self) {
         BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
+struct AppUpdateBusyGuard;
+impl Drop for AppUpdateBusyGuard {
+    fn drop(&mut self) {
+        APP_UPDATE_BUSY.store(false, Ordering::SeqCst);
     }
 }
 
@@ -439,7 +447,9 @@ async fn overview() -> Overview {
     tauri::async_runtime::spawn_blocking(|| {
         let cfg = Config::load_saved().unwrap_or_default();
         Overview {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: sift_core::build_info::VERSION.to_string(),
+            short_commit: sift_core::build_info::short_commit().to_string(),
+            lane: sift_core::build_info::LANE.to_string(),
             settings_file: sift_core::paths::settings_file().display().to_string(),
             portable: sift_core::paths::portable_dir().is_some(),
             engine_dir: cfg.folders.engine_dir,
@@ -447,11 +457,15 @@ async fn overview() -> Overview {
             engine_active: sift_core::engine::status().active,
             models: sift_core::models::all().unwrap_or_default().iter().map(|m| m.status()).collect(),
             check_at_startup: cfg.engine.check_at_startup,
+            app_check_at_startup: cfg.updates.check_at_startup,
+            app_download_in_background: cfg.updates.download_in_background,
         }
     })
     .await
     .unwrap_or_else(|_| Overview {
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: sift_core::build_info::VERSION.to_string(),
+        short_commit: sift_core::build_info::short_commit().to_string(),
+        lane: sift_core::build_info::LANE.to_string(),
         settings_file: String::new(),
         portable: false,
         engine_dir: String::new(),
@@ -459,6 +473,8 @@ async fn overview() -> Overview {
         engine_active: None,
         models: vec![],
         check_at_startup: false,
+        app_check_at_startup: false,
+        app_download_in_background: false,
     })
 }
 
@@ -702,8 +718,14 @@ async fn about_info() -> AboutInfo {
                 }
             }
         }
+        let inst = sift_core::updater::install_status();
         AboutInfo {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: sift_core::build_info::VERSION.to_string(),
+            short_commit: sift_core::build_info::short_commit().to_string(),
+            commit: sift_core::build_info::COMMIT.to_string(),
+            lane: sift_core::build_info::LANE.to_string(),
+            target: sift_core::build_info::TARGET.to_string(),
+            install_mode: inst.install_mode,
             settings: sift_core::paths::settings_file().display().to_string(),
             exe_dir: std::env::current_exe()
                 .ok()
@@ -716,13 +738,210 @@ async fn about_info() -> AboutInfo {
     })
     .await
     .unwrap_or_else(|_| AboutInfo {
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: sift_core::build_info::VERSION.to_string(),
+        short_commit: sift_core::build_info::short_commit().to_string(),
+        commit: sift_core::build_info::COMMIT.to_string(),
+        lane: sift_core::build_info::LANE.to_string(),
+        target: sift_core::build_info::TARGET.to_string(),
+        install_mode: "system".into(),
         settings: String::new(),
         exe_dir: String::new(),
         gpus: vec![],
         driver_cuda: None,
         cpu_threads: 1,
     })
+}
+
+// ---- app self-updates & system health diagnostics ------------------------------------------
+
+#[tauri::command]
+#[specta::specta]
+async fn app_update_status() -> sift_core::updater::InstallStatus {
+    tauri::async_runtime::spawn_blocking(sift_core::updater::install_status)
+        .await
+        .unwrap_or_else(|_| sift_core::updater::install_status())
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn app_update_check(app: AppHandle) -> Result<sift_core::updater::UpdateCheck, String> {
+    let lane = Config::load_saved().map_err(err)?.updates.lane;
+    let c = tauri::async_runtime::spawn_blocking(move || sift_core::updater::check(&lane))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(err)?;
+    let _ = AppUpdateChecked(c.clone()).emit(&app);
+    Ok(c)
+}
+
+#[tauri::command]
+#[specta::specta]
+fn app_update_download(app: AppHandle) -> Result<(), String> {
+    let status = sift_core::updater::install_status();
+    if !status.can_self_update {
+        return Err(status.reason.unwrap_or_else(|| "Self-update is not available for this build.".into()));
+    }
+    if APP_UPDATE_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("An app update download is already in progress.".into());
+    }
+    let lane = Config::load_saved().map(|c| c.updates.lane).unwrap_or_else(|_| "auto".into());
+    std::thread::spawn(move || {
+        let _guard = AppUpdateBusyGuard;
+        let res: anyhow::Result<String> = (|| {
+            let check = sift_core::updater::check(&lane)?;
+            let _ = AppUpdateChecked(check.clone()).emit(&app);
+            if !check.update_available && !sift_core::updater::is_sandbox() {
+                return Ok(check.current_version);
+            }
+            let a = app.clone();
+            sift_core::updater::stage(&check, &|phase, done, total| {
+                let _ = AppUpdateProgress { phase: phase.to_string(), done, total }.emit(&a);
+            })?;
+            Ok(check.latest_version)
+        })();
+        let done = match res {
+            Ok(v) => AppUpdateDone { ok: true, version: Some(v), error: None },
+            Err(e) => AppUpdateDone { ok: false, version: None, error: Some(format!("{e:#}")) },
+        };
+        let _ = done.emit(&app);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn app_update_install(app: AppHandle, session: Option<sift_core::updater::RestartSession>) -> Result<(), String> {
+    if BUSY.load(Ordering::SeqCst) || any_model_downloading() {
+        return Err(
+            "Wait for the active conversion, engine task, or model download to finish before restarting Sift.".into()
+        );
+    }
+    if APP_UPDATE_BUSY.load(Ordering::SeqCst) {
+        return Err("Wait for the update download to finish first.".into());
+    }
+    let cfg = Config::load_saved().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        let status = sift_core::updater::install_status();
+        if !status.can_self_update {
+            anyhow::bail!("{}", status.reason.unwrap_or_else(|| "Self-update is not available for this build.".into()));
+        }
+        let updates_dir = sift_core::updater::updates_dir();
+        let (version, staged_dir) = sift_core::updater::find_staged(&updates_dir)
+            .ok_or_else(|| anyhow::anyhow!("No staged update is ready to install. Download the update first."))?;
+        if cfg.updates.reopen_after_restart
+            && let Some(sess) = session
+        {
+            let _ = sift_core::updater::save_restart_session(&updates_dir, &sess);
+        }
+        let install_dir = sift_core::updater::active_install_dir();
+        let helper = sift_core::updater::helper_copy(&install_dir, &updates_dir)?;
+        let pid = std::process::id();
+        let plan = sift_core::updater::ApplyPlan {
+            action: sift_core::updater::ApplyAction::Swap,
+            install_dir,
+            updates_dir,
+            staged_dir: Some(staged_dir),
+            wait_pid: Some(pid),
+            wait_started: sift_core::updater::process_started(pid),
+            version,
+            previous_version: Some(status.version),
+            relaunch: true,
+            watch_seconds: sift_core::updater::START_WATCH.as_secs(),
+        };
+        let args = sift_core::updater::helper_args(&plan);
+        sift_core::updater::spawn_detached(&helper, &args)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)?;
+
+    // Let the IPC response reach the frontend before exiting cleanly so the helper can swap.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        app.exit(0);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn app_update_rollback(
+    app: AppHandle,
+    session: Option<sift_core::updater::RestartSession>,
+) -> Result<(), String> {
+    if BUSY.load(Ordering::SeqCst) || any_model_downloading() || APP_UPDATE_BUSY.load(Ordering::SeqCst) {
+        return Err("Wait for active tasks to finish before rolling back Sift.".into());
+    }
+    let cfg = Config::load_saved().map_err(err)?;
+    tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
+        let status = sift_core::updater::install_status();
+        if !status.can_self_update {
+            anyhow::bail!("{}", status.reason.unwrap_or_else(|| "Rollback is not available for this build.".into()));
+        }
+        let prev = status
+            .previous_version
+            .ok_or_else(|| anyhow::anyhow!("No previous version is available to roll back to."))?;
+        let updates_dir = sift_core::updater::updates_dir();
+        if cfg.updates.reopen_after_restart
+            && let Some(sess) = session
+        {
+            let _ = sift_core::updater::save_restart_session(&updates_dir, &sess);
+        }
+        let install_dir = sift_core::updater::active_install_dir();
+        let helper = sift_core::updater::helper_copy(&install_dir, &updates_dir)?;
+        let pid = std::process::id();
+        let plan = sift_core::updater::ApplyPlan {
+            action: sift_core::updater::ApplyAction::Rollback,
+            install_dir,
+            updates_dir,
+            staged_dir: None,
+            wait_pid: Some(pid),
+            wait_started: sift_core::updater::process_started(pid),
+            version: prev,
+            previous_version: Some(status.version),
+            relaunch: true,
+            watch_seconds: 0,
+        };
+        let args = sift_core::updater::helper_args(&plan);
+        sift_core::updater::spawn_detached(&helper, &args)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(err)?;
+
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        app.exit(0);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn take_update_outcome() -> Option<sift_core::updater::UpdateOutcome> {
+    tauri::async_runtime::spawn_blocking(|| sift_core::updater::take_outcome(&sift_core::updater::updates_dir()))
+        .await
+        .ok()
+        .flatten()
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn take_restart_session() -> Option<sift_core::updater::RestartSession> {
+    tauri::async_runtime::spawn_blocking(
+        || sift_core::updater::take_restart_session(&sift_core::updater::updates_dir()),
+    )
+    .await
+    .ok()
+    .flatten()
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn doctor_check(online: bool) -> Result<sift_core::doctor::DoctorReport, String> {
+    tauri::async_runtime::spawn_blocking(move || sift_core::doctor::report(online)).await.map_err(|e| e.to_string())
 }
 
 /// The footer's meters (ZER0's `system_monitor.rs`): one thread for the app's lifetime, a sample
@@ -787,6 +1006,14 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::DynRuntime> {
             model_delete,
             models_check,
             about_info,
+            app_update_status,
+            app_update_check,
+            app_update_download,
+            app_update_install,
+            app_update_rollback,
+            take_update_outcome,
+            take_restart_session,
+            doctor_check,
         ])
         .events(tauri_specta::collect_events![
             ConvertEvent,
@@ -798,6 +1025,9 @@ fn ipc_builder() -> tauri_specta::Builder<tauri::DynRuntime> {
             EngineChecked,
             ModelProgress,
             ModelDone,
+            AppUpdateChecked,
+            AppUpdateProgress,
+            AppUpdateDone,
         ])
 }
 

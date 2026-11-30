@@ -53,6 +53,28 @@ enum Cmd {
         #[command(subcommand)]
         what: ConfigCmd,
     },
+    /// Check for, download, install, or roll back Sift itself (with 15 s crash rollback)
+    Update {
+        #[command(subcommand)]
+        what: UpdateCmd,
+    },
+    /// Machine and installation health check (add --online to check NVIDIA driver, CUDA, and Sift updates)
+    Doctor {
+        /// query NVIDIA for newest WHQL driver & CUDA toolkit, and check GitHub for Sift updates (reports only)
+        #[arg(long)]
+        online: bool,
+        /// print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install this Sift build per-user (%LOCALAPPDATA%\Sift on Windows) with Start Menu & Installed Apps entry
+    Install {
+        /// install without opening Sift afterwards
+        #[arg(long)]
+        no_open: bool,
+    },
+    /// Remove this per-user Sift installation (keeps settings, engine folder, and models folder)
+    Uninstall,
     /// Development tools
     Dev {
         #[command(subcommand)]
@@ -216,6 +238,69 @@ enum ConfigCmd {
 }
 
 #[derive(Subcommand)]
+enum UpdateCmd {
+    /// Show version, commit, lane, install mode, staged update, and rollback availability
+    Status,
+    /// Check GitHub Releases for a newer Sift build (exit code 10 = update available)
+    Check {
+        /// auto | release | dev (default: saved updates.lane)
+        #[arg(long, alias = "channel")]
+        lane: Option<String>,
+        /// print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Download, SHA-256 verify, and stage the newest Sift build without restarting
+    Download {
+        /// auto | release | dev (default: saved updates.lane)
+        #[arg(long, alias = "channel")]
+        lane: Option<String>,
+    },
+    /// Download (if needed) and swap Sift to the newest build using the out-of-tree helper
+    Install {
+        /// auto | release | dev (default: saved updates.lane)
+        #[arg(long, alias = "channel")]
+        lane: Option<String>,
+        /// do not relaunch the Sift window after swapping
+        #[arg(long)]
+        no_reopen: bool,
+    },
+    /// Restore the previous Sift version from .previous
+    Rollback {
+        /// do not relaunch the Sift window after rolling back
+        #[arg(long)]
+        no_reopen: bool,
+    },
+    /// Internal: executed by the out-of-tree helper copy to swap or roll back an installation
+    #[command(hide = true)]
+    Apply(Box<ApplyArgs>),
+}
+
+#[derive(clap::Args)]
+struct ApplyArgs {
+    #[arg(long, value_parser = ["swap", "rollback"])]
+    action: String,
+    #[arg(long)]
+    install: PathBuf,
+    #[arg(long)]
+    updates: PathBuf,
+    #[arg(long)]
+    staged: Option<PathBuf>,
+    #[arg(long)]
+    wait_pid: Option<u32>,
+    #[arg(long)]
+    wait_started: Option<u64>,
+    #[arg(long)]
+    version: String,
+    #[arg(long)]
+    previous_version: Option<String>,
+    #[arg(long)]
+    relaunch: bool,
+    #[arg(long, default_value_t = 15)]
+    watch_seconds: u64,
+}
+
+#[derive(Subcommand)]
 enum Dev {
     /// Write a crop as surya sees it (raw and scale_to_fit) as PNG: page (1-based) x0 y0 x1 y1 (points)
     Crop { pdf: PathBuf, page: usize, x0: f64, y0: f64, x1: f64, y1: f64, out: PathBuf },
@@ -224,7 +309,22 @@ enum Dev {
     Textlayer { pdf: PathBuf },
 }
 
-const COMMANDS: [&str; 10] = ["convert", "setup", "engine", "models", "config", "dev", "help", "-h", "--help", "-V"];
+const COMMANDS: [&str; 14] = [
+    "convert",
+    "setup",
+    "engine",
+    "models",
+    "config",
+    "update",
+    "doctor",
+    "install",
+    "uninstall",
+    "dev",
+    "help",
+    "-h",
+    "--help",
+    "-V",
+];
 
 /// Parse `args` (argv[0] included) and run the command; returns the process exit code.
 pub fn run_cli<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Result<i32> {
@@ -244,6 +344,10 @@ pub fn run_cli<I: IntoIterator<Item = std::ffi::OsString>>(args: I) -> Result<i3
         Cmd::Engine { what } => return engine(what),
         Cmd::Models { what } => models(what)?,
         Cmd::Config { what } => config(what)?,
+        Cmd::Update { what } => return update(what),
+        Cmd::Doctor { online, json } => doctor(online, json)?,
+        Cmd::Install { no_open } => install_self(!no_open)?,
+        Cmd::Uninstall => uninstall_self()?,
         Cmd::Dev { what } => match what {
             Dev::Crop { pdf, page, x0, y0, x1, y1, out } => {
                 let doc = sift_core::pdf::pdfium::Document::open(&pdf, true)?;
@@ -528,6 +632,214 @@ fn config(what: ConfigCmd) -> Result<()> {
             println!("{key} = {value}  ({})", sift_core::paths::settings_file().display());
         }
     }
+    Ok(())
+}
+
+fn update(what: UpdateCmd) -> Result<i32> {
+    use sift_core::updater as u;
+    let saved_lane = || Config::load_saved().map(|c| c.updates.lane).unwrap_or_else(|_| "auto".into());
+    match what {
+        UpdateCmd::Status => {
+            let s = u::install_status();
+            println!("Sift {} ({} · {} · {})", s.version, s.short_commit, s.lane, s.target);
+            println!("mode:         {}", s.install_mode);
+            println!("install dir:  {}", s.install_dir);
+            println!("self-update:  {}", if s.can_self_update { "available" } else { "unavailable" });
+            if let Some(reason) = s.reason {
+                println!("note:         {reason}");
+            }
+            println!("staged:       {}", s.staged_version.as_deref().unwrap_or("none"));
+            println!("rollback:     {}", s.previous_version.as_deref().unwrap_or("none"));
+        }
+        UpdateCmd::Check { lane, json } => {
+            let ln = lane.unwrap_or_else(saved_lane);
+            let c = u::check(&ln)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&c)?);
+            } else {
+                println!("current: v{} ({})", c.current_version, c.current_commit);
+                println!(
+                    "latest:  v{} ({} lane · {} · {:.1} MB)",
+                    c.latest_version,
+                    c.lane,
+                    if c.published.is_empty() { "published" } else { &c.published },
+                    c.download_size as f64 / 1e6
+                );
+                if c.update_available {
+                    if c.already_staged {
+                        println!("status:  update ready to install (sift update install)");
+                    } else if c.can_self_update {
+                        println!("status:  update available (sift update install)");
+                    } else {
+                        println!("status:  update available ({})", c.release_url);
+                    }
+                } else {
+                    println!("status:  up to date");
+                }
+            }
+            if c.update_available {
+                return Ok(10);
+            }
+        }
+        UpdateCmd::Download { lane } => {
+            let ln = lane.unwrap_or_else(saved_lane);
+            let c = u::check(&ln)?;
+            if !c.update_available && !u::is_sandbox() {
+                println!("Sift v{} is already up to date.", c.current_version);
+                return Ok(0);
+            }
+            let last = std::sync::atomic::AtomicU64::new(u64::MAX);
+            let staged = u::stage(&c, &|phase, done, total| {
+                if phase == "downloading" && total > 0 {
+                    let step = done / 5_000_000;
+                    if step != last.swap(step, std::sync::atomic::Ordering::Relaxed) || done >= total {
+                        eprintln!("  downloading {:.1} / {:.1} MB", done as f64 / 1e6, total as f64 / 1e6);
+                    }
+                } else {
+                    eprintln!("  {phase}...");
+                }
+            })?;
+            println!("staged Sift v{} in {}", c.latest_version, staged.display());
+            println!("run `sift update install` to swap in the update.");
+        }
+        UpdateCmd::Install { lane, no_reopen } => {
+            let status = u::install_status();
+            if !status.can_self_update {
+                bail!("{}", status.reason.unwrap_or_else(|| "self-update is not available for this build".into()));
+            }
+            let ln = lane.unwrap_or_else(saved_lane);
+            let c = u::check(&ln)?;
+            if !c.update_available && !u::is_sandbox() {
+                println!("Sift v{} is already up to date.", c.current_version);
+                return Ok(0);
+            }
+            let staged = u::stage(&c, &|phase, done, total| {
+                if phase == "downloading" && total > 0 {
+                    if done == 0 || done >= total {
+                        eprintln!("  downloading {:.1} / {:.1} MB", done as f64 / 1e6, total as f64 / 1e6);
+                    }
+                } else {
+                    eprintln!("  {phase}...");
+                }
+            })?;
+            let install_dir = u::active_install_dir();
+            let updates_dir = u::updates_dir();
+            let helper = u::helper_copy(&install_dir, &updates_dir)?;
+            let pid = std::process::id();
+            let plan = u::ApplyPlan {
+                action: u::ApplyAction::Swap,
+                install_dir,
+                updates_dir,
+                staged_dir: Some(staged),
+                wait_pid: Some(pid),
+                wait_started: u::process_started(pid),
+                version: c.latest_version.clone(),
+                previous_version: Some(status.version.clone()),
+                relaunch: !no_reopen,
+                watch_seconds: u::START_WATCH.as_secs(),
+            };
+            let args = u::helper_args(&plan);
+            u::spawn_detached(&helper, &args)?;
+            println!("applying Sift v{} (previous v{} kept in .previous)...", c.latest_version, status.version);
+        }
+        UpdateCmd::Rollback { no_reopen } => {
+            let status = u::install_status();
+            if !status.can_self_update {
+                bail!(
+                    "{}",
+                    status.reason.unwrap_or_else(|| "self-update rollback is not available for this build".into())
+                );
+            }
+            let prev = status
+                .previous_version
+                .clone()
+                .ok_or_else(|| anyhow!("no previous version available to roll back to"))?;
+            let install_dir = u::active_install_dir();
+            let updates_dir = u::updates_dir();
+            let helper = u::helper_copy(&install_dir, &updates_dir)?;
+            let pid = std::process::id();
+            let plan = u::ApplyPlan {
+                action: u::ApplyAction::Rollback,
+                install_dir,
+                updates_dir,
+                staged_dir: None,
+                wait_pid: Some(pid),
+                wait_started: u::process_started(pid),
+                version: prev.clone(),
+                previous_version: Some(status.version),
+                relaunch: !no_reopen,
+                watch_seconds: 0,
+            };
+            let args = u::helper_args(&plan);
+            u::spawn_detached(&helper, &args)?;
+            println!("rolling back Sift to {prev}...");
+        }
+        UpdateCmd::Apply(a) => {
+            let plan = u::ApplyPlan {
+                action: if a.action == "rollback" { u::ApplyAction::Rollback } else { u::ApplyAction::Swap },
+                install_dir: a.install,
+                updates_dir: a.updates,
+                staged_dir: a.staged,
+                wait_pid: a.wait_pid,
+                wait_started: a.wait_started,
+                version: a.version,
+                previous_version: a.previous_version,
+                relaunch: a.relaunch,
+                watch_seconds: a.watch_seconds,
+            };
+            u::apply(&plan)?;
+        }
+    }
+    Ok(0)
+}
+
+fn doctor(online: bool, json: bool) -> Result<()> {
+    let report = sift_core::doctor::report(online);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", sift_core::doctor::format_text(&report));
+    }
+    Ok(())
+}
+
+fn install_self(open: bool) -> Result<()> {
+    use sift_core::{build_info, updater as u};
+    if u::is_dev_build() {
+        bail!("this is a development build: run scripts/install/install.ps1 or an official release installer instead");
+    }
+    let exe = std::env::current_exe()?;
+    let source = exe.parent().ok_or_else(|| anyhow!("cannot determine executable directory"))?;
+    let target = u::default_install_dir();
+    let rec = u::InstallRecord {
+        version: build_info::VERSION.into(),
+        lane: build_info::LANE.into(),
+        commit: build_info::COMMIT.into(),
+        time: build_info::commit_time(),
+        origin: "installer".into(),
+    };
+    let notes = u::install_from(source, &target, &rec)?;
+    println!("installed Sift {} ({} · {}) in {}", rec.version, rec.lane, build_info::short_commit(), target.display());
+    for note in notes {
+        eprintln!("  note: {note}");
+    }
+    if open {
+        #[cfg(windows)]
+        let app_exe = target.join("sift-app.exe");
+        #[cfg(not(windows))]
+        let app_exe = target.join("sift-app");
+        if app_exe.is_file() {
+            u::spawn_detached(&app_exe, &[])?;
+            println!("opened Sift");
+        }
+    }
+    Ok(())
+}
+
+fn uninstall_self() -> Result<()> {
+    let target = sift_core::updater::default_install_dir();
+    sift_core::updater::uninstall(&target)?;
+    println!("uninstalled Sift from {} (your settings, engine folder, and models folder were kept)", target.display());
     Ok(())
 }
 

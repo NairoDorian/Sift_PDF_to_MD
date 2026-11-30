@@ -12,8 +12,16 @@ One file, `settings.toml`, shared by the window and the command line:
 > a `--config <file>` given to `sift convert` (any older `sift.toml` works as is) > the settings
 file > the defaults below. Flags apply to one run only and never change the file.
 
-**Local only:** converting never touches the network. Only `sift setup`, `sift engine
-check|update` and `sift models download|check` (and their buttons) do.
+**Local only:** converting never touches the network. Only `sift setup`, `sift update`, `sift doctor --online`, `sift engine check|update` and `sift models download|check` (and their buttons) do.
+
+## [updates]
+
+| Key | Default | Meaning |
+|---|---|---|
+| `lane` | `"auto"` | `auto` (follows this build's lane: `release` for stable releases, `dev` for dev/preview builds), `release` (official Semantic Versioning releases only), or `dev` (dev/preview builds and stable releases). Legacy `channel` key is also accepted. |
+| `check_at_startup` | `false` | Check GitHub Releases for a newer Sift build when the window opens and show a dot on Settings when one is available. Never downloads unless `download_in_background` is also on. |
+| `download_in_background` | `false` | When a startup check finds a newer Sift build on a self-updating install, download and SHA-256 verify it quietly so **Restart to install** is instant. |
+| `reopen_after_restart` | `true` | Remember the current page, selected PDF/folder, and run options across an update or rollback restart. |
 
 ## [folders]
 
@@ -107,4 +115,6 @@ The LLM pass beyond descriptions (`--no-llm` turns it off).
 | `SIFT_PDFIUM` | Path of `pdfium.dll` (default: next to the executable, or `runtime\pdfium\` for development builds). |
 | `SIFT_PROMPTS_DIR`, `SIFT_CATALOG_DIR` | Where the prompts and the model catalog are (default: next to the executable or in an ancestor folder). |
 | `SIFT_LAYOUT_DEVICE=cpu` | Run the layout model on the CPU even when the GPU build finds a GPU. |
+| `SIFT_UPDATE_URL` | Override the Sift release manifest base URL (used by `scripts/test-update.ps1` to test updates against a local server). |
+| `SIFT_INSTALL_DIR`, `SIFT_UPDATES_DIR` | Isolate the self-updater's install directory and staging cache into a sandbox folder (disables Windows registry/Start Menu writes). |
 | `GITHUB_TOKEN` | Used for GitHub's release list when set (raises the anonymous limit of 60 requests an hour). |

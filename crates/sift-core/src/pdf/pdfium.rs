@@ -159,6 +159,11 @@ fn library_candidates() -> Vec<PathBuf> {
     v
 }
 
+/// First existing candidate path for the PDFium library, without loading it.
+pub fn locate_library() -> Option<PathBuf> {
+    library_candidates().into_iter().find(|p| p.is_file())
+}
+
 fn api() -> Result<&'static Api> {
     let r = API.get_or_init(|| {
         let candidates = library_candidates();

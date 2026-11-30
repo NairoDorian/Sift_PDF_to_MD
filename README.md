@@ -49,7 +49,8 @@ Two local models do the work on your GPU through official `ggml-org/llama.cpp` b
 
 ![Sift converting a 23-page hardware datasheet locally: pipeline stages, live sieve, GPU and VRAM meters, and saved options](docs/brand/screenshot.png)
 
-> **Release `v1.0.0-beta.2`:** Windows x64 is the primary tested platform (per-user NSIS installer).
+> **Release `v1.0.0-beta.3`:** Windows x64 is the primary tested platform (one-line installer,
+> per-user NSIS installer, and one-click in-app self-updater with 15-second crash rollback).
 > Linux x64 (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers are also built and
 > shipped with this release; feedback and platform bug reports are welcome.
 
@@ -137,16 +138,31 @@ page 21, table: PDF text not in surya's table: 'S0', 'EIA-481-D', 'standard.'
 
 ## Install
 
-Download the installer for your platform from the
-[**Releases page (`v1.0.0-beta.2`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases)
-(every installer ships with a matching `.sha256` checksum and bundles the `sift` CLI binary — the
-**About** page shows its path):
+### One-line install (Windows — no administrator needed)
+
+```powershell
+irm https://raw.githubusercontent.com/NairoDorian/Sift_PDF_to_MD/main/scripts/install/install.ps1 | iex
+```
+
+Downloads the newest verified Windows archive (`sift-release.json` + SHA-256 check), installs Sift
+per-user into `%LOCALAPPDATA%\Sift` with a Start Menu shortcut and *Installed apps* entry, and opens
+Sift. Future updates happen in one click from **Settings &rarr; App updates** (~0.3 s swap with
+automatic 15-second crash rollback and one-click **Roll back**).
+
+*(Linux / macOS one-liner: `curl -fsSL https://raw.githubusercontent.com/NairoDorian/Sift_PDF_to_MD/main/scripts/install/install.sh | sh`.)*
+
+### Direct installers
+
+Or download the installer for your platform from the
+[**Releases page (`v1.0.0-beta.3`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases)
+(every artifact ships with a `.sha256` checksum, a unified `sift-release.json` manifest, and the
+bundled `sift` CLI binary — the **About** page shows its path):
 
 | Platform | Package | Status | Notes |
 |---|---|---|---|
-| **Windows (x64)** | `Sift_1.0.0-beta.2_x64-setup.exe` | Primary / tested | Per-user NSIS installer; no admin rights required |
-| **Linux (x64)** | `Sift_1.0.0-beta.2_amd64.deb` · `Sift_1.0.0-beta.2_amd64.AppImage` | Experimental (`beta`) | Debian/Ubuntu `.deb` or portable `.AppImage` |
-| **macOS (Apple Silicon)** | `Sift_1.0.0-beta.2_aarch64.dmg` | Experimental (`beta`) | Drag `Sift.app` to Applications |
+| **Windows (x64)** | `Sift_1.0.0-beta.3_x64-setup.exe` · `Sift_1.0.0-beta.3_win-x64.zip` | Primary / tested | Per-user NSIS installer or portable zip; both support one-click in-app self-updates |
+| **Linux (x64)** | `Sift_1.0.0-beta.3_amd64.deb` · `Sift_1.0.0-beta.3_amd64.AppImage` | Experimental (`beta`) | Debian/Ubuntu `.deb` or portable `.AppImage` |
+| **macOS (Apple Silicon)** | `Sift_1.0.0-beta.3_aarch64.dmg` | Experimental (`beta`) | Drag `Sift.app` to Applications |
 
 ### First-run setup
 
@@ -174,8 +190,8 @@ Download the installer for your platform from the
 - **Windows:** The installer is not code-signed yet. If Windows SmartScreen warns about an
   unrecognized app, click **More info &rarr; Run anyway** (you can verify the `.sha256` file from
   the release first).
-- **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0-beta.2_amd64.deb`
-- **Linux (`.AppImage`):** `chmod +x Sift_1.0.0-beta.2_amd64.AppImage && ./Sift_1.0.0-beta.2_amd64.AppImage`
+- **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0-beta.3_amd64.deb`
+- **Linux (`.AppImage`):** `chmod +x Sift_1.0.0-beta.3_amd64.AppImage && ./Sift_1.0.0-beta.3_amd64.AppImage`
 - **macOS:** The `.dmg` is not notarized with an Apple Developer ID yet. After dragging `Sift.app`
   to `/Applications`, if macOS reports the app is damaged or from an unidentified developer, clear
   the quarantine flag once:
@@ -208,9 +224,9 @@ from the PDF), a live Markdown preview, and **Open Markdown**, **Show in folder*
 | **Convert** | Input PDF or folder, per-run options (page ranges, **Include subfolders**, **Reconvert existing**), and saved conversion defaults |
 | **Engine** | Official `llama.cpp` builds: check, install or update with progress, switch, roll back, remove; backend; **Check at startup**; model servers |
 | **Models** | Choose **Gemma 4 E4B (Q4)** or **E2B (Q4)**; resumable downloads with progress, SHA-256 verification, delete, upstream revision check |
-| **Settings** | Theme, motion, how Surya and Gemma share the GPU, and config/folder locations |
+| **Settings** | In-app Sift updates (Releases / Dev builds lane, one-click update & restart, rollback), theme, motion, GPU model scheduling, and storage links |
 | **Logs** | Live session events, filterable and copyable |
-| **About** | App and engine versions, detected GPU, bundled CLI path, credits, and licenses |
+| **About** | App/build provenance, system health checks & on-demand NVIDIA driver/CUDA advisory, bundled CLI path, credits, and licenses |
 
 Every setting lives in one place: conversion defaults on **Convert** (saved to `settings.toml` and
 shared with the CLI), engine folder/backend/startup check on **Engine**, and the models folder on
@@ -317,7 +333,11 @@ sift setup --engine-dir /path/to/engine --models-dir /path/to/models
 sift convert datasheet.pdf -o out/               # out/datasheet/datasheet.md + images/ + report
 sift convert folder/ -o out/ --recursive         # mirror subfolders; skips already-converted PDFs
 
-# Manage official llama.cpp builds and models
+# Manage Sift updates, health diagnostics, official llama.cpp builds, and models
+sift update check                                # check GitHub for a newer Sift build (exit 10 = available)
+sift update install                              # download, verify SHA-256, swap with 15 s crash rollback
+sift update rollback                             # restore the previous Sift version from .previous
+sift doctor --online                             # check install health, NVIDIA driver, and CUDA toolkit
 sift engine check                                # check for a newer official llama.cpp release
 sift engine update                               # download, verify, switch (previous build kept)
 sift engine rollback                             # switch back to the previous engine build

@@ -4,7 +4,7 @@
 //! these definitions cannot drift apart; `main.rs` checks the committed file in a test.
 
 use serde::{Deserialize, Serialize};
-use sift_core::{engine, meters, models};
+use sift_core::{engine, meters, models, updater};
 use specta::Type;
 use tauri_specta::Event;
 
@@ -60,6 +60,8 @@ pub enum EngineAction {
 #[derive(Serialize, Type)]
 pub struct Overview {
     pub version: String,
+    pub short_commit: String,
+    pub lane: String,
     pub settings_file: String,
     pub portable: bool,
     pub engine_dir: String,
@@ -67,6 +69,8 @@ pub struct Overview {
     pub engine_active: Option<String>,
     pub models: Vec<models::Status>,
     pub check_at_startup: bool,
+    pub app_check_at_startup: bool,
+    pub app_download_in_background: bool,
 }
 
 /// The Engine page: the active build, the builds in the engine folder, the machine's CUDA.
@@ -164,6 +168,11 @@ pub struct Gpu {
 #[derive(Serialize, Type)]
 pub struct AboutInfo {
     pub version: String,
+    pub short_commit: String,
+    pub commit: String,
+    pub lane: String,
+    pub target: String,
+    pub install_mode: String,
     pub settings: String,
     pub exe_dir: String,
     pub gpus: Vec<Gpu>,
@@ -243,5 +252,28 @@ pub struct ModelProgress {
 pub struct ModelDone {
     pub id: String,
     pub ok: bool,
+    pub error: Option<String>,
+}
+
+/// The Sift app release check finished (`app-update-check`).
+#[derive(Serialize, Clone, Type, Event)]
+#[tauri_specta(event_name = "app-update-check")]
+pub struct AppUpdateChecked(pub updater::UpdateCheck);
+
+/// Sift app update download/verify/extract progress (`app-update-progress`).
+#[derive(Serialize, Clone, Type, Event)]
+#[tauri_specta(event_name = "app-update-progress")]
+pub struct AppUpdateProgress {
+    pub phase: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+/// Sift app update staging finished (`app-update-done`).
+#[derive(Serialize, Clone, Type, Event)]
+#[tauri_specta(event_name = "app-update-done")]
+pub struct AppUpdateDone {
+    pub ok: bool,
+    pub version: Option<String>,
     pub error: Option<String>,
 }

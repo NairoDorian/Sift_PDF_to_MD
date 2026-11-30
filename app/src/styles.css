@@ -818,6 +818,43 @@ table.list td.actions .btn + .btn { margin-left: 6px; }
 .hero .wordmark { font-size: 34px; }
 .kbd-block { margin: 0; padding: 12px 14px; background: var(--sunken); font: 12.5px/1.7 var(--font-mono); white-space: pre; overflow: auto; }
 
+.outcome-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 18px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+  font-size: 13px;
+}
+.outcome-bar.ok { border-left: 3px solid var(--ok); color: var(--text); }
+.outcome-bar.ok svg { color: var(--ok); flex: none; }
+.outcome-bar.warn { border-left: 3px solid var(--warn); color: var(--text); }
+.outcome-bar.warn svg { color: var(--warn); flex: none; }
+.outcome-bar .grow { flex: 1; min-width: 0; }
+.release-notes {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--sunken);
+  border: 1px solid var(--hairline);
+  font: 12px/1.6 var(--font-ui);
+  color: var(--muted);
+  white-space: pre-wrap;
+  max-height: 150px;
+  overflow: auto;
+}
+.health-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.health-dot.ok { background: var(--ok); }
+.health-dot.warn { background: var(--warn); }
+.health-dot.error { background: var(--error); }
+.health-dot.info { background: var(--muted); }
+
 /* Motion (Settings > Appearance). System follows the OS reduced-motion setting: when reduced
    motion is on, the sieve stays still and its characters fall slowly (the fall is the progress
    signal, so it is reduced, not removed). Off stops every animation; On plays all of it. */

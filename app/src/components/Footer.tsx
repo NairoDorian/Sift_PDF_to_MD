@@ -1,7 +1,20 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { fileName } from "../lib/format";
-import { converting, engine, gemmaModel, job, meters, overview, ready, servers, setPage, updateAvailable } from "../lib/store";
+import {
+  appUpdateAvailable,
+  appUpdateStaged,
+  converting,
+  engine,
+  gemmaModel,
+  job,
+  meters,
+  overview,
+  ready,
+  servers,
+  setPage,
+  updateAvailable,
+} from "../lib/store";
 import { ServerDot } from "./ui";
 
 /* ZER0's footer: what runs now. The two model servers, the conversion's stage, the machine's
@@ -86,10 +99,16 @@ export function Footer(): JSX.Element {
       <span class="sep">|</span>
       <span class="grow">{status()}</span>
       <Meters />
+      <Show when={appUpdateAvailable() || !!appUpdateStaged()}>
+        <span class="sep">|</span>
+        <button class="link" onClick={() => setPage("settings")}>
+          {appUpdateStaged() ? "Sift update ready" : "Sift update"}
+        </button>
+      </Show>
       <Show when={updateAvailable()}>
         <span class="sep">|</span>
         <button class="link" onClick={() => setPage("engine")}>
-          Update available
+          Engine update
         </button>
       </Show>
       {/* short of room, these go first (styles.css): the version, then the build (both on About

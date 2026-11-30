@@ -22,7 +22,7 @@ Versions are always the newest published, prereleases included: `bun scripts/upd
 | base64 | images in chat requests | |
 | clap | the command line | (ZER0's set) |
 | log | library logging | (ZER0's set) |
-| windows-sys | the Job Object that kills model servers with Sift | windows: larger; Sift needs 4 functions |
+| windows-sys | Job Object that kills model servers with Sift, process creation-time wait, and HKCU Uninstall registry updates for the self-updater | windows: larger; Sift needs only a handful of Win32 functions |
 | tauri, tauri-runtime-wry, tauri-build | the window (Tauri 3) | (ZER0's set) |
 | tauri-plugin-dialog | folder pickers for the engine and models folders (called from Rust; Tauri's own plugins-workspace, `v3` branch, as ZER0) | typing paths only |
 | tauri-specta (git: `NairoDorian/tauri-specta-v3`, `main`) | the window's commands and events, typed: `app/src/lib/bindings.ts` is generated from `main.rs` and `ipc.rs`, with a mock typed against the same commands for the browser preview. Upstream publishes for Tauri 2 only and its `main` needs command metadata no Tauri 3 build has; the maintainer's fork is upstream `main` plus the `#[specta::specta]` collector (as ZER0) | hand-written TypeScript types: they had drifted (the preview's About data lacked a field the app sends) |

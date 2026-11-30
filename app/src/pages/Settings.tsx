@@ -1,11 +1,28 @@
 import type { JSX } from "@solidjs/web";
-import { Group, PageHead, Seg, Setting } from "../components/ui";
+import { createSignal, Show } from "solid-js";
 import { Icon } from "../components/Icon";
-import { dirName } from "../lib/format";
+import { Callout, ConfirmButton, Group, PageHead, Progress, Seg, Setting, Toggle } from "../components/ui";
+import { dirName, mb } from "../lib/format";
 import {
+  anyModelDownloading,
+  appUpdateCheck,
+  appUpdateChecking,
+  appUpdateDownloading,
+  appUpdateError,
+  appUpdateInstalling,
+  appUpdateProgress,
+  appUpdateStaged,
+  appUpdateStatus,
+  checkAppUpdate,
+  converting,
+  engineBusy,
+  installAppUpdate,
   motion,
+  oneClickAppUpdate,
   openPath,
+  openUrl,
   overview,
+  rollbackAppUpdate,
   saveSetting,
   setMotion,
   setPage,
@@ -17,15 +34,265 @@ import {
   type Theme,
 } from "../lib/store";
 
-/* What has no other home. Every setting lives in one place only: the conversion options on
-   Convert, the engine folder, backend and start-up check on Engine, the models folder on Models.
-   This page links to them instead of repeating them. */
+/* What has no other home. Every setting lives in one place only: conversion options on Convert,
+   engine settings on Engine, models folder and Gemma variant on Models, app updates and window
+   preferences here. This page links to the other pages instead of repeating them. */
+
+type UpdateLane = "release" | "dev";
 
 export default function SettingsPage(): JSX.Element {
+  const [showNotes, setShowNotes] = createSignal(false);
   const file = () => overview()?.settings_file ?? "";
+  const status = () => appUpdateStatus();
+  const check = () => appUpdateCheck();
+  const staged = () => appUpdateStaged();
+  const busy = () => converting() || engineBusy() || anyModelDownloading();
+  const lane = (): UpdateLane => {
+    const ln = settings()?.updates.lane;
+    if (ln === "release" || ln === "stable") return "release";
+    if (ln === "dev" || ln === "beta") return "dev";
+    return (status()?.lane ?? overview()?.lane) === "release" ? "release" : "dev";
+  };
+
+  const modeBadge = () => {
+    switch (status()?.install_mode) {
+      case "dev":
+        return "Development build";
+      case "portable":
+        return "Portable";
+      case "installed":
+        return "Installed";
+      default:
+        return "System package";
+    }
+  };
+
+  const progressLabel = () => {
+    const p = appUpdateProgress();
+    if (!p) return "";
+    if (p.phase === "verifying") return "Verifying SHA-256 checksum...";
+    if (p.phase === "extracting") return "Extracting verified archive...";
+    return "Downloading update";
+  };
+
   return (
     <div class="page">
       <PageHead title="Settings" desc="Stored in a single settings file shared with the command line (sift config show)." />
+
+      <Group
+        title="App updates"
+        aside={
+          <button class="btn sm" disabled={appUpdateChecking() || appUpdateDownloading() || appUpdateInstalling()} onClick={() => void checkAppUpdate()}>
+            <Show when={appUpdateChecking()} fallback={<Icon name="refresh" size={13} />}>
+              <span class="spinner" />
+            </Show>
+            Check now
+          </button>
+        }
+      >
+        <Setting
+          title={
+            <span class="row" style={{ gap: "8px" }}>
+              <span>Sift v{status()?.version ?? overview()?.version ?? ""}</span>
+              <Show when={status()?.short_commit ?? overview()?.short_commit}>
+                <span class="mono small muted">{status()?.short_commit ?? overview()?.short_commit}</span>
+              </Show>
+              <span class="badge">{modeBadge()}</span>
+            </span>
+          }
+          desc={
+            <Show
+              when={staged()}
+              fallback={
+                <Show
+                  when={check()}
+                  fallback={
+                    appUpdateChecking()
+                      ? "Checking GitHub releases..."
+                      : status()?.reason
+                        ? status()!.reason!
+                        : "Updates are checked only when you click Check now (or at startup if enabled)."
+                  }
+                >
+                  {(c) => (
+                    <span>
+                      <Show
+                        when={c().update_available}
+                        fallback={
+                          <span class="ok-text">
+                            Up to date ({c().lane === "release" ? "Releases" : "Dev builds"} lane · latest v{c().latest_version})
+                          </span>
+                        }
+                      >
+                        <span class="accent-text">v{c().latest_version} available</span>
+                        <Show when={c().published}> · {c().published}</Show>
+                        <Show when={c().download_size > 0}> · {mb(c().download_size)}</Show>
+                        <Show when={c().notes}>
+                          {" · "}
+                          <button class="link" onClick={() => setShowNotes(!showNotes())}>
+                            {showNotes() ? "Hide notes" : "Release notes"}
+                          </button>
+                        </Show>
+                      </Show>
+                    </span>
+                  )}
+                </Show>
+              }
+            >
+              {(v) => (
+                <span class="ok-text">
+                  v{v()} verified (SHA-256) and ready — restart swaps in ~0.3 s with automatic 15 s crash rollback.
+                </span>
+              )}
+            </Show>
+          }
+        >
+          <Show
+            when={staged()}
+            fallback={
+              <Show when={check()?.update_available}>
+                <Show
+                  when={check()?.can_self_update}
+                  fallback={
+                    <button class="btn sm" onClick={() => openUrl(check()?.release_url ?? "https://github.com/NairoDorian/Sift_PDF_to_MD/releases")}>
+                      <Icon name="external" size={13} /> Open release
+                    </button>
+                  }
+                >
+                  <button
+                    class="btn primary"
+                    disabled={busy() || appUpdateDownloading() || appUpdateInstalling()}
+                    title={busy() ? "Wait for the active conversion, engine task, or model download to finish" : undefined}
+                    onClick={() => void oneClickAppUpdate()}
+                  >
+                    <Show when={appUpdateDownloading() || appUpdateInstalling()} fallback={<Icon name="download" size={14} />}>
+                      <span class="spinner" />
+                    </Show>
+                    {appUpdateInstalling() ? "Restarting..." : appUpdateDownloading() ? "Downloading..." : "Update & restart"}
+                  </button>
+                </Show>
+              </Show>
+            }
+          >
+            {(v) => (
+              <button
+                class="btn primary"
+                disabled={busy() || appUpdateInstalling()}
+                title={busy() ? "Wait for the active conversion, engine task, or model download to finish" : undefined}
+                onClick={() => void installAppUpdate()}
+              >
+                <Show when={appUpdateInstalling()} fallback={<Icon name="refresh" size={14} />}>
+                  <span class="spinner" />
+                </Show>
+                {appUpdateInstalling() ? "Restarting..." : `Restart to install v${v()}`}
+              </button>
+            )}
+          </Show>
+        </Setting>
+
+        <Show when={busy() && (staged() || check()?.update_available)}>
+          <div class="setting compact">
+            <span class="small warn-text">Finish the active conversion, engine task, or model download before restarting Sift.</span>
+          </div>
+        </Show>
+
+        <Show when={appUpdateProgress()}>
+          {(p) => (
+            <div class="setting stacked" style={{ display: "flex", "flex-direction": "column", "align-items": "stretch", gap: "6px" }}>
+              <div class="row small">
+                <span>{progressLabel()}</span>
+                <span class="spacer" />
+                <Show when={p().total > 0}>
+                  <span class="mono muted">
+                    {mb(p().done)} / {mb(p().total)}
+                  </span>
+                </Show>
+              </div>
+              <Progress value={p().total > 0 ? p().done : 1} max={p().total > 0 ? p().total : 1} />
+            </div>
+          )}
+        </Show>
+
+        <Show when={showNotes() && check()?.notes}>
+          <div class="setting stacked">
+            <pre class="release-notes">{check()!.notes}</pre>
+          </div>
+        </Show>
+
+        <Show when={appUpdateError()}>
+          {(err) => (
+            <div class="setting compact">
+              <Callout kind="error">{err()}</Callout>
+            </div>
+          )}
+        </Show>
+
+        <Show when={status()?.previous_version && status()?.can_self_update}>
+          <Setting
+            compact
+            title={`Roll back to v${status()!.previous_version}`}
+            desc="Restore the previous installed version kept in .previous (your settings, engine, and models stay untouched)"
+          >
+            <ConfirmButton
+              label="Roll back"
+              confirm="Restart & roll back?"
+              disabled={busy() || appUpdateInstalling() || appUpdateDownloading()}
+              onConfirm={() => void rollbackAppUpdate()}
+            />
+          </Setting>
+        </Show>
+
+        <Setting
+          title="Update lane"
+          desc={
+            lane() === "release"
+              ? "Official numbered releases (Semantic Versioning: 1.0.0, 1.0.1, 1.1.0)"
+              : "Preview and development builds ahead of stable releases (also receives stable releases)"
+          }
+        >
+          <Seg<UpdateLane>
+            label="Update lane"
+            value={lane()}
+            options={[
+              { value: "release", label: "Releases" },
+              { value: "dev", label: "Dev builds" },
+            ]}
+            onChange={(v) => saveSetting("updates", "lane", v)}
+          />
+        </Setting>
+
+        <Setting title="Check for app updates at startup" desc="Read GitHub Releases when Sift opens and show a dot on Settings when a newer build exists">
+          <Toggle
+            label="Check for app updates at startup"
+            checked={settings()?.updates.check_at_startup ?? false}
+            onChange={(v) => saveSetting("updates", "check_at_startup", v)}
+          />
+        </Setting>
+
+        <Setting
+          title="Download updates in background"
+          desc={
+            status()?.can_self_update
+              ? "When a startup check finds a newer build, download and verify it quietly so Restart to install is instant"
+              : "Available on per-user Windows installs (disabled on development builds and system packages)"
+          }
+        >
+          <Toggle
+            label="Download updates in background"
+            disabled={!status()?.can_self_update}
+            checked={settings()?.updates.download_in_background ?? false}
+            onChange={(v) => saveSetting("updates", "download_in_background", v)}
+          />
+        </Setting>
+
+        <Setting title="Reopen where I left off after restart" desc="Remember the current page, selected PDF or folder, and run options across an update restart">
+          <Toggle
+            label="Reopen where I left off after restart"
+            checked={settings()?.updates.reopen_after_restart ?? true}
+            onChange={(v) => saveSetting("updates", "reopen_after_restart", v)}
+          />
+        </Setting>
+      </Group>
 
       <div class="two-col">
         <Group title="Appearance">

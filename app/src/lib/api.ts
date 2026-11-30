@@ -15,21 +15,31 @@ export { commands, events } from "./bindings";
    out) wherever the two differ (ZER0 names them the same way). */
 export type {
   AboutInfo_Serialize as AboutInfo,
+  AppUpdateDone_Serialize as AppUpdateDone,
+  AppUpdateProgress,
   Build,
   ConvertDone_Serialize as ConvertDone,
+  CudaAdvisory_Serialize as CudaAdvisory,
+  DoctorReport_Serialize as DoctorReport,
+  DriverAdvisory_Serialize as DriverAdvisory,
   EngineAction,
   EngineCheck_Serialize as EngineCheck,
   EngineDone_Serialize as EngineDone,
   EngineStatus_Serialize as EngineStatus,
   Gpu,
+  HealthItem,
   InputInfo_Serialize as InputInfo,
+  InstallStatus_Serialize as InstallStatus,
   Meters_Serialize as Meters,
   ModelDone_Serialize as ModelDone,
   ModelProgress,
   ModelStatus_Serialize as ModelStatus,
   Overview_Serialize as Overview,
+  RestartSession_Serialize as RestartSession,
   ServerCommand,
   ServerLog_Serialize as ServerLog,
+  UpdateCheck_Serialize as UpdateCheck,
+  UpdateOutcome_Serialize as UpdateOutcome,
 } from "./bindings";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

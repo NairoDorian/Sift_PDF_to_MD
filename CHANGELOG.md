@@ -3,6 +3,50 @@
 Sift's releases. The release workflow (`.github/workflows/release.yml`) takes a release's notes
 from its section here.
 
+## 1.0.0-beta.3 (2026-11-30)
+
+In-app two-lane self-updater and per-user auto-installer, one-line PowerShell and shell installers,
+compile-time build provenance, and `sift doctor` system health + on-demand NVIDIA driver and CUDA
+toolkit advisories — with zero new dependencies added.
+
+**In-app self-updater & crash rollback**
+- **Settings > App updates:** Check GitHub Releases on demand (or opt-in at startup), choose
+  between two update lanes (**Releases** for official Semantic Versioning releases, or **Dev
+  builds** for preview/dev builds), optionally download and SHA-256 verify updates quietly in the
+  background, and click **Update & restart** (or **Restart to install**) for a ~0.3 s swap.
+- **Out-of-tree helper & 15-second crash rollback:** Sift copies its updater helper outside the
+  install folder, waits for the window to exit (checking both PID and OS process creation time so a
+  recycled PID never fools the wait), swaps files atomically while preserving `.previous`,
+  `uninstall.exe`, `portable`, and `Data/`, watches the new build for 15 seconds on startup, and
+  automatically rolls back to `.previous` if the new build exits non-zero.
+- **One-click rollback & session restore:** Roll back to `.previous` right from **Settings**, view
+  a post-restart outcome banner at the top of the window, and reopen on the same page with your
+  selected PDF/folder and run options intact (`reopen_after_restart`).
+- **Safety guards:** Refuses to restart during an active conversion, engine install, or model
+  download; refuses same-channel downgrades and unverified archives; development builds running from
+  `target/` can check releases but never self-overwrite.
+
+**One-line installers & release manifest**
+- Added `scripts/install/install.ps1` (Windows per-user one-liner via `irm ... | iex`, SHA-256
+  verified against `sift-release.json`, installing into `%LOCALAPPDATA%\Sift` with Start Menu and
+  Installed Apps registration via `sift install`) and `scripts/install/install.sh` (Linux `.AppImage`
+  and macOS `.dmg`).
+- Release workflow now ships `Sift_<version>_win-x64.zip` (matching the exact NSIS install layout)
+  and a unified `sift-release.json` manifest with SHA-256 checksums for every platform artifact.
+
+**System health diagnostics & GPU/CUDA advisories (`sift doctor`)**
+- Added `sift doctor` (`--online`, `--json`) and a **System health & drivers** section on the
+  **About** page checking Sift install status, PDFium, bundled prompts/catalog, engine, models,
+  CPU/RAM/GPU, and (on explicit click or `--online`) querying NVIDIA's public lookup APIs to report
+  newer WHQL drivers and CUDA toolkit releases without ever installing them automatically.
+- Embedded compile-time build provenance (git commit SHA, channel, target triple) shown in **About**,
+  **Settings**, and `sift doctor`.
+- Added CLI parity: `sift update status|check|download|install|rollback`, `sift doctor [--online]`,
+  `sift install`, and `sift uninstall`.
+
+Zero new crates or npm packages added. The conversion pipeline is unchanged: the golden test is
+14/14 byte-identical.
+
 ## 1.0.0-beta.2 (2026-11-30)
 
 Public beta with selectable **Gemma 4 E4B (Q4)** or **Gemma 4 E2B (Q4)** models, an upgraded

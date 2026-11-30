@@ -60,10 +60,21 @@ export const commands = {
 	modelDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("model_delete", { id }, options),
 	modelsCheck: (options?: InvokeOptions) => __TAURI_INVOKE<ModelRevision_Serialize[]>("models_check", undefined, options),
 	aboutInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AboutInfo_Serialize>("about_info", undefined, options),
+	appUpdateStatus: (options?: InvokeOptions) => __TAURI_INVOKE<InstallStatus_Serialize>("app_update_status", undefined, options),
+	appUpdateCheck: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateCheck_Serialize>("app_update_check", undefined, options),
+	appUpdateDownload: (options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_download", undefined, options),
+	appUpdateInstall: (session: RestartSession_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_install", { session }, options),
+	appUpdateRollback: (session: RestartSession_Deserialize | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("app_update_rollback", { session }, options),
+	takeUpdateOutcome: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateOutcome_Serialize | null>("take_update_outcome", undefined, options),
+	takeRestartSession: (options?: InvokeOptions) => __TAURI_INVOKE<RestartSession_Serialize | null>("take_restart_session", undefined, options),
+	doctorCheck: (online: boolean, options?: InvokeOptions) => __TAURI_INVOKE<DoctorReport_Serialize>("doctor_check", { online }, options),
 };
 
 /** Events */
 export const events = {
+	appUpdateCheck: makeEvent<AppUpdateChecked_Serialize, AppUpdateChecked_Deserialize>("app-update-check"),
+	appUpdateDone: makeEvent<AppUpdateDone_Serialize, AppUpdateDone_Deserialize>("app-update-done"),
+	appUpdateProgress: makeEvent<AppUpdateProgress, AppUpdateProgress>("app-update-progress"),
 	engineCheck: makeEvent<EngineChecked_Serialize, EngineChecked_Deserialize>("engine-check"),
 	engineDone: makeEvent<EngineDone_Serialize, EngineDone_Deserialize>("engine-done"),
 	engineLog: makeEvent<EngineLog, EngineLog>("engine-log"),
@@ -118,6 +129,11 @@ export type AboutInfo = AboutInfo_Serialize | AboutInfo_Deserialize;
 /**  The About page: versions, where things are, the machine. */
 export type AboutInfo_Deserialize = {
 	version: string,
+	short_commit: string,
+	commit: string,
+	lane: string,
+	target: string,
+	install_mode: string,
 	settings: string,
 	exe_dir: string,
 	gpus: Gpu[],
@@ -128,11 +144,49 @@ export type AboutInfo_Deserialize = {
 /**  The About page: versions, where things are, the machine. */
 export type AboutInfo_Serialize = {
 	version: string,
+	short_commit: string,
+	commit: string,
+	lane: string,
+	target: string,
+	install_mode: string,
 	settings: string,
 	exe_dir: string,
 	gpus: Gpu[],
 	driver_cuda: string | null,
 	cpu_threads: number,
+};
+
+/**  The Sift app release check finished (`app-update-check`). */
+export type AppUpdateChecked = AppUpdateChecked_Serialize | AppUpdateChecked_Deserialize;
+
+/**  The Sift app release check finished (`app-update-check`). */
+export type AppUpdateChecked_Deserialize = UpdateCheck_Deserialize;
+
+/**  The Sift app release check finished (`app-update-check`). */
+export type AppUpdateChecked_Serialize = UpdateCheck_Serialize;
+
+/**  Sift app update staging finished (`app-update-done`). */
+export type AppUpdateDone = AppUpdateDone_Serialize | AppUpdateDone_Deserialize;
+
+/**  Sift app update staging finished (`app-update-done`). */
+export type AppUpdateDone_Deserialize = {
+	ok: boolean,
+	version?: string | null,
+	error?: string | null,
+};
+
+/**  Sift app update staging finished (`app-update-done`). */
+export type AppUpdateDone_Serialize = {
+	ok: boolean,
+	version: string | null,
+	error: string | null,
+};
+
+/**  Sift app update download/verify/extract progress (`app-update-progress`). */
+export type AppUpdateProgress = {
+	phase: string,
+	done: number,
+	total: number,
 };
 
 /**  One installed build in the engine folder. */
@@ -244,6 +298,30 @@ export type Convert_Serialize = {
 	pages: string,
 };
 
+export type CudaAdvisory = CudaAdvisory_Serialize | CudaAdvisory_Deserialize;
+
+export type CudaAdvisory_Deserialize = {
+	installed_toolkit?: string | null,
+	driver_cuda?: string | null,
+	latest_version?: string | null,
+	released?: string | null,
+	download_url: string,
+	/**  `"up_to_date"` | `"update_available"` | `"newer_than_listed"` | `"not_installed"` | `"offline"` | `"error"` */
+	status: string,
+	summary: string,
+};
+
+export type CudaAdvisory_Serialize = {
+	installed_toolkit: string | null,
+	driver_cuda: string | null,
+	latest_version: string | null,
+	released: string | null,
+	download_url: string,
+	/**  `"up_to_date"` | `"update_available"` | `"newer_than_listed"` | `"not_installed"` | `"offline"` | `"error"` */
+	status: string,
+	summary: string,
+};
+
 export type Describe = Describe_Serialize | Describe_Deserialize;
 
 export type Describe_Deserialize = {
@@ -252,6 +330,68 @@ export type Describe_Deserialize = {
 
 export type Describe_Serialize = {
 	figure_ocr: boolean,
+};
+
+export type DoctorReport = DoctorReport_Serialize | DoctorReport_Deserialize;
+
+export type DoctorReport_Deserialize = {
+	version: string,
+	short_commit: string,
+	lane: string,
+	target: string,
+	os: string,
+	arch: string,
+	cpu_threads: number,
+	ram_total_mb?: number | null,
+	install_mode: string,
+	install_dir: string,
+	items: HealthItem[],
+	drivers: DriverAdvisory_Deserialize[],
+	cuda: CudaAdvisory_Deserialize,
+	app_update_summary?: string | null,
+};
+
+export type DoctorReport_Serialize = {
+	version: string,
+	short_commit: string,
+	lane: string,
+	target: string,
+	os: string,
+	arch: string,
+	cpu_threads: number,
+	ram_total_mb: number | null,
+	install_mode: string,
+	install_dir: string,
+	items: HealthItem[],
+	drivers: DriverAdvisory_Serialize[],
+	cuda: CudaAdvisory_Serialize,
+	app_update_summary: string | null,
+};
+
+export type DriverAdvisory = DriverAdvisory_Serialize | DriverAdvisory_Deserialize;
+
+export type DriverAdvisory_Deserialize = {
+	gpu_name: string,
+	installed: string,
+	latest_version?: string | null,
+	latest_name?: string | null,
+	released?: string | null,
+	details_url?: string | null,
+	/**  `"up_to_date"` | `"update_available"` | `"newer_than_listed"` | `"offline"` | `"error"` */
+	status: string,
+	summary: string,
+};
+
+export type DriverAdvisory_Serialize = {
+	gpu_name: string,
+	installed: string,
+	latest_version: string | null,
+	latest_name: string | null,
+	released: string | null,
+	details_url: string | null,
+	/**  `"up_to_date"` | `"update_available"` | `"newer_than_listed"` | `"offline"` | `"error"` */
+	status: string,
+	summary: string,
 };
 
 /**  What the Engine page asks of an installed build. */
@@ -503,6 +643,13 @@ export type Gpu = {
 	driver: string,
 };
 
+export type HealthItem = {
+	name: string,
+	/**  `"ok"` | `"warn"` | `"error"` | `"info"` */
+	status: string,
+	detail: string,
+};
+
 /**  What the Convert page shows about its input, before converting. */
 export type InputInfo = InputInfo_Serialize | InputInfo_Deserialize;
 
@@ -523,6 +670,40 @@ pages: number | null } | { kind: "folder"; name: string; dir: string; path: stri
 pdfs: number; 
 /**  with its subfolders (what a recursive run converts) */
 pdfs_all: number };
+
+export type InstallStatus = InstallStatus_Serialize | InstallStatus_Deserialize;
+
+export type InstallStatus_Deserialize = {
+	version: string,
+	commit: string,
+	short_commit: string,
+	/**  `"release"` | `"dev"` */
+	lane: string,
+	target: string,
+	/**  `"dev"` | `"portable"` | `"installed"` | `"system"` */
+	install_mode: string,
+	can_self_update: boolean,
+	reason?: string | null,
+	install_dir: string,
+	staged_version?: string | null,
+	previous_version?: string | null,
+};
+
+export type InstallStatus_Serialize = {
+	version: string,
+	commit: string,
+	short_commit: string,
+	/**  `"release"` | `"dev"` */
+	lane: string,
+	target: string,
+	/**  `"dev"` | `"portable"` | `"installed"` | `"system"` */
+	install_mode: string,
+	can_self_update: boolean,
+	reason: string | null,
+	install_dir: string,
+	staged_version: string | null,
+	previous_version: string | null,
+};
 
 export type Llm = Llm_Serialize | Llm_Deserialize;
 
@@ -665,6 +846,8 @@ export type Overview = Overview_Serialize | Overview_Deserialize;
 /**  What the window needs to know at a glance (onboarding, footer, menu dot). */
 export type Overview_Deserialize = {
 	version: string,
+	short_commit: string,
+	lane: string,
 	settings_file: string,
 	portable: boolean,
 	engine_dir: string,
@@ -672,11 +855,15 @@ export type Overview_Deserialize = {
 	engine_active?: string | null,
 	models: ModelStatus_Deserialize[],
 	check_at_startup: boolean,
+	app_check_at_startup: boolean,
+	app_download_in_background: boolean,
 };
 
 /**  What the window needs to know at a glance (onboarding, footer, menu dot). */
 export type Overview_Serialize = {
 	version: string,
+	short_commit: string,
+	lane: string,
 	settings_file: string,
 	portable: boolean,
 	engine_dir: string,
@@ -684,6 +871,28 @@ export type Overview_Serialize = {
 	engine_active: string | null,
 	models: ModelStatus_Serialize[],
 	check_at_startup: boolean,
+	app_check_at_startup: boolean,
+	app_download_in_background: boolean,
+};
+
+export type RestartSession = RestartSession_Serialize | RestartSession_Deserialize;
+
+export type RestartSession_Deserialize = {
+	page?: string,
+	input?: string,
+	pages?: string,
+	recursive?: boolean,
+	force?: boolean,
+	output?: string,
+};
+
+export type RestartSession_Serialize = {
+	page: string,
+	input: string,
+	pages: string,
+	recursive: boolean,
+	force: boolean,
+	output: string,
 };
 
 export type Scheduler = Scheduler_Serialize | Scheduler_Deserialize;
@@ -730,6 +939,7 @@ export type Settings = Settings_Serialize | Settings_Deserialize;
 export type Settings_Deserialize = {
 	folders?: Folders_Deserialize,
 	engine?: EngineSettings_Deserialize,
+	updates?: UpdatesSettings_Deserialize,
 	convert?: Convert_Deserialize,
 	surya?: Surya_Deserialize,
 	gemma?: Gemma_Deserialize,
@@ -746,6 +956,7 @@ export type Settings_Deserialize = {
 export type Settings_Serialize = {
 	folders: Folders_Serialize,
 	engine: EngineSettings_Serialize,
+	updates: UpdatesSettings_Serialize,
 	convert: Convert_Serialize,
 	surya: Surya_Serialize,
 	gemma: Gemma_Serialize,
@@ -767,6 +978,99 @@ export type Surya_Serialize = {
 	model: string,
 	parallel: number,
 	ctx_per_slot: number,
+};
+
+export type UpdateCheck = UpdateCheck_Serialize | UpdateCheck_Deserialize;
+
+export type UpdateCheck_Deserialize = {
+	current_version: string,
+	current_commit: string,
+	/**  `"release"` | `"dev"` */
+	lane: string,
+	latest_version: string,
+	latest_tag: string,
+	latest_commit: string,
+	published: string,
+	notes: string,
+	release_url: string,
+	asset_file?: string | null,
+	asset_url?: string | null,
+	asset_sha256?: string | null,
+	download_size: number,
+	update_available: boolean,
+	can_self_update: boolean,
+	already_staged: boolean,
+};
+
+export type UpdateCheck_Serialize = {
+	current_version: string,
+	current_commit: string,
+	/**  `"release"` | `"dev"` */
+	lane: string,
+	latest_version: string,
+	latest_tag: string,
+	latest_commit: string,
+	published: string,
+	notes: string,
+	release_url: string,
+	asset_file: string | null,
+	asset_url: string | null,
+	asset_sha256: string | null,
+	download_size: number,
+	update_available: boolean,
+	can_self_update: boolean,
+	already_staged: boolean,
+};
+
+export type UpdateOutcome = UpdateOutcome_Serialize | UpdateOutcome_Deserialize;
+
+export type UpdateOutcome_Deserialize = {
+	ok: boolean,
+	/**  `"updated"` | `"rolled_back"` | `"rollback_after_crash"` | `"failed"` */
+	action: string,
+	version: string,
+	previous_version?: string | null,
+	message: string,
+};
+
+export type UpdateOutcome_Serialize = {
+	ok: boolean,
+	/**  `"updated"` | `"rolled_back"` | `"rollback_after_crash"` | `"failed"` */
+	action: string,
+	version: string,
+	previous_version: string | null,
+	message: string,
+};
+
+/**  In-app Sift updates (never contacts the network unless checked by hand or opted into). */
+export type UpdatesSettings = UpdatesSettings_Serialize | UpdatesSettings_Deserialize;
+
+/**  In-app Sift updates (never contacts the network unless checked by hand or opted into). */
+export type UpdatesSettings_Deserialize = {
+	/**  Check GitHub Releases for a newer Sift build when the window starts. */
+	check_at_startup?: boolean,
+	/**  When an update is found, download and verify it in the background so "Restart to install" is instant. */
+	download_in_background?: boolean,
+	/**  Restore the active page and selected PDF/folder after an update restart. */
+	reopen_after_restart?: boolean,
+} & ({
+	/**  `auto` (follows this build's lane: `release` for stable releases, `dev` for dev builds) | `release` | `dev` */
+	lane?: string,
+} & {
+	/**  `auto` (follows this build's lane: `release` for stable releases, `dev` for dev builds) | `release` | `dev` */
+	channel?: string,
+});
+
+/**  In-app Sift updates (never contacts the network unless checked by hand or opted into). */
+export type UpdatesSettings_Serialize = {
+	/**  `auto` (follows this build's lane: `release` for stable releases, `dev` for dev builds) | `release` | `dev` */
+	lane: string,
+	/**  Check GitHub Releases for a newer Sift build when the window starts. */
+	check_at_startup: boolean,
+	/**  When an update is found, download and verify it in the background so "Restart to install" is instant. */
+	download_in_background: boolean,
+	/**  Restore the active page and selected PDF/folder after an update restart. */
+	reopen_after_restart: boolean,
 };
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
@@ -825,6 +1129,14 @@ export type MockCommandHandlers = {
     modelDelete: (args: { id: string }) => null | Promise<null>,
     modelsCheck: () => ModelRevision_Serialize[] | Promise<ModelRevision_Serialize[]>,
     aboutInfo: () => AboutInfo_Serialize | Promise<AboutInfo_Serialize>,
+    appUpdateStatus: () => InstallStatus_Serialize | Promise<InstallStatus_Serialize>,
+    appUpdateCheck: () => UpdateCheck_Serialize | Promise<UpdateCheck_Serialize>,
+    appUpdateDownload: () => null | Promise<null>,
+    appUpdateInstall: (args: { session: RestartSession_Deserialize | null }) => null | Promise<null>,
+    appUpdateRollback: (args: { session: RestartSession_Deserialize | null }) => null | Promise<null>,
+    takeUpdateOutcome: () => UpdateOutcome_Serialize | null | Promise<UpdateOutcome_Serialize | null>,
+    takeRestartSession: () => RestartSession_Serialize | null | Promise<RestartSession_Serialize | null>,
+    doctorCheck: (args: { online: boolean }) => DoctorReport_Serialize | Promise<DoctorReport_Serialize>,
 };
 
 /**
@@ -933,6 +1245,14 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): MockC
             case "model_delete": calls.push({ command: "modelDelete", args }); return mockCommandHandler(mockHandlers.modelDelete, "model_delete", args);
             case "models_check": calls.push({ command: "modelsCheck", args }); return mockCommandHandler(mockHandlers.modelsCheck, "models_check", args);
             case "about_info": calls.push({ command: "aboutInfo", args }); return mockCommandHandler(mockHandlers.aboutInfo, "about_info", args);
+            case "app_update_status": calls.push({ command: "appUpdateStatus", args }); return mockCommandHandler(mockHandlers.appUpdateStatus, "app_update_status", args);
+            case "app_update_check": calls.push({ command: "appUpdateCheck", args }); return mockCommandHandler(mockHandlers.appUpdateCheck, "app_update_check", args);
+            case "app_update_download": calls.push({ command: "appUpdateDownload", args }); return mockCommandHandler(mockHandlers.appUpdateDownload, "app_update_download", args);
+            case "app_update_install": calls.push({ command: "appUpdateInstall", args }); return mockCommandHandler(mockHandlers.appUpdateInstall, "app_update_install", args);
+            case "app_update_rollback": calls.push({ command: "appUpdateRollback", args }); return mockCommandHandler(mockHandlers.appUpdateRollback, "app_update_rollback", args);
+            case "take_update_outcome": calls.push({ command: "takeUpdateOutcome", args }); return mockCommandHandler(mockHandlers.takeUpdateOutcome, "take_update_outcome", args);
+            case "take_restart_session": calls.push({ command: "takeRestartSession", args }); return mockCommandHandler(mockHandlers.takeRestartSession, "take_restart_session", args);
+            case "doctor_check": calls.push({ command: "doctorCheck", args }); return mockCommandHandler(mockHandlers.doctorCheck, "doctor_check", args);
             default:
                 calls.push({ command: cmd, args });
                 throw new Error(`No mock handler registered for command '${cmd}'`);

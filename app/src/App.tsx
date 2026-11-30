@@ -1,7 +1,9 @@
 import { Dynamic, type JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 import { Footer } from "./components/Footer";
+import { Icon } from "./components/Icon";
 import { Sidebar } from "./components/Sidebar";
-import { page, type Page } from "./lib/store";
+import { appUpdateOutcome, dismissUpdateOutcome, page, type Page } from "./lib/store";
 import About from "./pages/About";
 import Convert from "./pages/Convert";
 import Engine from "./pages/Engine";
@@ -29,6 +31,17 @@ export default function App(): JSX.Element {
     <div class="shell">
       <Sidebar />
       <main>
+        <Show when={appUpdateOutcome()}>
+          {(o) => (
+            <div class={["outcome-bar", o().ok ? "ok" : "warn"]} role="status">
+              <Icon name={o().ok ? "check" : "alert"} size={15} />
+              <span class="grow">{o().message}</span>
+              <button class="btn sm ghost icon" title="Dismiss" aria-label="Dismiss" onClick={dismissUpdateOutcome}>
+                <Icon name="x" size={13} />
+              </button>
+            </div>
+          )}
+        </Show>
         <Dynamic component={PAGES[page()]} />
       </main>
       <Footer />
