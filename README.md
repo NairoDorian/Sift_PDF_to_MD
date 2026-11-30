@@ -47,15 +47,17 @@ Two local models do the work on your GPU through official `ggml-org/llama.cpp` b
   faster, lower VRAM) or optional **E4B (Q4)** (higher accuracy) in the **Models** menu — both
   always use `UD-Q4_K_XL` quantization.
 
-![Sift converting a 23-page hardware datasheet locally: pipeline stages, live sieve, GPU and VRAM meters, and saved options](docs/brand/screenshot.png)
+![Sift converting a 7-page RF diplexer datasheet locally in dark theme: live sieve animation, Surya 2.5 table verification, Gemma 4 LLM pass and figure descriptions, and automatic Raw-to-Rendered Markdown preview](docs/brand/demo.gif)
 
-> **Release `v1.0.0` (First Stable Release):** Windows x64 is the primary tested platform (one-line
-> per-user installer, NSIS installer, and one-click two-lane in-app self-updater with 15-second
-> crash rollback). Linux x64 (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers
-> are also built and shipped with every release. Sift follows **Semantic Versioning 2.0.0
-> (`MAJOR.MINOR.PATCH`)** — patches and small fixes ship as `1.0.1`, new features as `1.1.0`,
-> breaking changes as `2.0.0`, and preview builds on the **Dev builds** lane ship as `X.Y.Z-dev.N`
-> (for example, `1.0.1-dev.1`).
+> **Release `v1.0.0` (Stable) & `v1.0.1-dev.1` (Dev builds lane):** Windows x64 is the primary
+> tested platform (one-line per-user installer, NSIS installer, and one-click two-lane in-app
+> self-updater with 15-second crash rollback). Linux x64 (`.deb` and `.AppImage`) and macOS Apple
+> Silicon (`.dmg`) installers are also built and shipped with every release. Sift follows **Semantic
+> Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** — patches and small fixes ship as `1.0.1`, new features
+> as `1.1.0`, breaking changes as `2.0.0`, and preview builds on the **Dev builds** lane ship as
+> `X.Y.Z-dev.N` (switch to **Dev builds** in **Settings &rarr; App updates** to try `1.0.1-dev.1`
+> with the redesigned conversion animation, built-in Raw/Rendered Markdown viewer, and hover option
+> guides).
 
 ---
 
@@ -95,14 +97,19 @@ Wio-LR2021 Module Datasheet/
     └── ...
 ```
 
+### Before & After: Tables, Plots, Split Pages & Diagrams
+
+**1. Messy PDF page with merged headers & plot &rarr; searchable Obsidian note (100% local):**
+
 ![Before and after: a datasheet page with merged headers and a plot converted locally into a searchable Obsidian note](docs/brand/before-after-obsidian.png)
 
-<details>
-<summary>See a split-page table automatically merged into clean Markdown (pages 4–5 &rarr; unified pipe table)</summary>
+**2. Split-page table across pages 4–5 &rarr; unified raw Markdown pipe table &rarr; rendered note (3-step view):**
 
-![Before and after: a 22-pin table split across two PDF pages merged into a single Markdown pipe table with page headers and footers removed](docs/brand/before-after-markdown.png)
+![3-step view: a 22-pin table split across two PDF pages merged into a single raw Markdown pipe table and rendered cleanly in Obsidian](docs/brand/before-after-markdown.png)
 
-</details>
+**3. Unsearchable raster diagrams &rarr; 300 DPI images + searchable component/connection descriptions + verification audit trail:**
+
+![Before and after: unsearchable PDF schematics extracted at 300 DPI with searchable component and connection descriptions plus the verification report](docs/brand/before-after-diagram.png)
 
 > **Obsidian & local vaults:** Drop any converted folder (or convert a whole PDF library with `sift convert folder/ -o vault/ --recursive`) straight into your Obsidian vault. Images use relative `images/...` links, running headers/footers are stripped, and pipe tables are emitted by default (select **Tables &rarr; Pipe** or `--tables markdown` if you want pure pipe tables even for merged cells). Everything stays 100% offline.
 
@@ -233,16 +240,17 @@ a signed `sift-release.json` manifest, **GitHub Build Provenance Attestations**,
 
 The **Convert** page reads like the pipeline itself: the input PDF or folder on top, the sieve in
 the middle (live pipeline stages on the left, **Convert** on the right), and the Markdown output
-card at the bottom. While Sift runs, the sieve shakes and Markdown pours into the document card;
-when finished, the card displays counts (pages, tables, images described, table values corrected
-from the PDF), a live Markdown preview, and **Open Markdown**, **Show in folder**, and **Report** buttons.
+card at the bottom. While Sift runs, the sieve sifts pages into a live stage-aware assembly view
+(text extraction, Surya table verification grid, Gemma LLM pass, and `300 DPI` figure scanning into
+streaming `> Image description:` lines). When finished, the card displays counts (pages, tables,
+images described, table values fixed/flagged), a **Raw `.md` / Rendered** preview that shows the
+clean Markdown source first and automatically switches to the rendered view after 3.5 seconds, and
+**Open Markdown**, **Show in folder**, and **Report** buttons. Every option includes an inline `?`
+hover tooltip explaining what it does, its default, and its accuracy/speed tradeoff.
 
-<details>
-<summary>See the finished conversion view (result card, stats, and Markdown preview)</summary>
+**Finished conversion view (counts, Rendered Markdown viewer with 300 DPI figure + Gemma description, and conversion options):**
 
-![Sift 1.0.0 finished converting a 23-page datasheet: counts, Markdown preview, and quick actions](docs/brand/screenshot-done.png)
-
-</details>
+![Sift finished converting a 7-page RF diplexer datasheet in dark theme: counts, Rendered Markdown viewer with extracted package drawing and Gemma description, and hoverable conversion options](docs/brand/screenshot-done.png)
 
 | Page | What it manages |
 |---|---|

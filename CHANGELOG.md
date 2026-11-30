@@ -9,6 +9,51 @@ Sift's releases follow **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** start
 
 The release workflow (`.github/workflows/release.yml`) takes a release's notes from its section here.
 
+## 1.0.1-dev.1 (2026-11-30)
+
+First Dev builds preview ahead of `1.0.1`, focused on UI animation fixes, UX clarity, built-in
+Rendered Markdown preview, and system diagnostics accuracy.
+
+**Conversion animation & live feedback**
+- Cleaned up `SiftFlow` by removing the external guide lines around the sieve and fixing the PDF
+  feed bars so they drop centered and straight vertically into the sieve mesh without horizontal
+  drift.
+- Replaced static progress lines with a stage-aware `LiveAssembly` panel showing live text
+  extraction, Surya table verification grid checks, an always-mounted `LLM pass` row, and Gemma's
+  `300 DPI` figure scanning and streaming `> Image description:` output.
+- Tightened the middle sieve column so `Tables, formulas, scans` never truncates at standard window
+  widths.
+
+**Built-in Raw & Rendered Markdown viewer**
+- Upgraded the finished conversion card with a **Raw `.md` / Rendered** switcher: newly finished
+  conversions display the clean raw Markdown source first, then automatically switch to a
+  zero-dependency, XSS-safe Rendered view after 3.5 seconds (canceled immediately if you click
+  either tab) showing headings, pipe tables, merged-cell HTML tables, and extracted 300 DPI figures
+  side-by-side with their `> Image description:` blockquotes.
+- `md_preview` now returns local images strictly scoped to `<md_dir>/images/` via canonical path
+  verification (up to 10 images, size-bounded) using the existing workspace `base64` crate.
+
+**Conversion options, hover explanations & UI fixes**
+- Surfaced additional saved conversion controls on **Convert** while keeping all existing defaults
+  unchanged: **Read figure labels**, **Description thinking**, **LLM thinking**, **Join split
+  tables**, and **Refine headings**.
+- Added accessible hover/focus `?` info bubbles (`InfoTip`) explaining every parameter, its
+  default, and its accuracy/speed tradeoff across **Convert**, **Settings**, **Engine**, and
+  **Models**.
+- Replaced the trash icon on **Roll back** buttons in **Settings** and **Engine** with a circular
+  counter-clockwise rollback arrow icon.
+
+**Diagnostics & release hygiene**
+- Fixed `sift doctor --online` CUDA toolkit version comparison: Sift now reads NVIDIA's installed
+  SDK `version.json` alongside `nvcc`'s component build version (`cuda_nvcc.version` from NVIDIA's
+  live redist manifest), preventing false *"13.5.37 is newer than NVIDIA's listed 13.5.0"* reports.
+- Gated `env!("CARGO_MANIFEST_DIR")` lookup fallbacks in `paths::prompts_dir` and
+  `paths::catalog_dir` behind `#[cfg(debug_assertions)]` so release binaries never embed build-host
+  source paths.
+
+Dependencies: zero new crates or npm packages added (`base64` was already in `[workspace.dependencies]`).
+Conversion output is 14/14 byte-identical on the golden suite.
+
 ## 1.0.0 (2026-11-30)
 
 First stable public release of **Sift**: local-only PDF-to-Markdown conversion checked against the

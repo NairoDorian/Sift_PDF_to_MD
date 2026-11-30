@@ -32,6 +32,9 @@ const PATHS = {
   clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7v5l3.5 2",
   plus: "M12 5v14M5 12h14",
   undo: "M9 14l-5-5 5-5M4 9h10a6 6 0 0 1 0 12h-3",
+  rollback: "M4 12a8 8 0 1 0 2.35-5.65L4 8.7M4 3.7v5h5",
+  code: "M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5",
+  eye: "M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 9.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 1 0 0-5.6z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

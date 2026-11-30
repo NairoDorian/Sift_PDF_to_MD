@@ -143,6 +143,21 @@ fn start_convert(app: AppHandle, req: ConvertRequest) -> Result<(), String> {
                 cfg.convert.image_dpi = dpi;
             }
             cfg.llm.enabled = req.llm;
+            if let Some(v) = req.llm_reasoning {
+                cfg.llm.reasoning = v;
+            }
+            if let Some(v) = req.llm_headings {
+                cfg.llm.headings = v;
+            }
+            if let Some(v) = req.llm_table_merge {
+                cfg.llm.table_merge = v;
+            }
+            if let Some(r) = req.gemma_reasoning.as_deref() {
+                cfg.gemma.reasoning = if r.eq_ignore_ascii_case("on") { "on".into() } else { "off".into() };
+            }
+            if let Some(v) = req.figure_ocr {
+                cfg.describe.figure_ocr = v;
+            }
             let events = Arc::new(sift_core::events::Events::new(false));
             let a2 = app.clone();
             events.sinks.lock().unwrap().push(Box::new(move |v| {
@@ -254,22 +269,89 @@ async fn input_info(path: String) -> Result<InputInfo, String> {
     .map_err(|e| e.to_string())?
 }
 
-/// The first lines of a converted Markdown file, for the result card.
+/// Extract relative `images/<file>` targets referenced in a Markdown preview slice.
+fn referenced_preview_images(text: &str) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(idx) = rest.find("](") {
+        rest = &rest[idx + 2..];
+        let Some(end) = rest.find(')') else { break };
+        let raw = rest[..end].trim();
+        rest = &rest[end + 1..];
+        if !raw.starts_with("images/") || raw.contains("..") || raw.contains('\\') || raw.contains(':') {
+            continue;
+        }
+        let lower = raw.to_ascii_lowercase();
+        if !(lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".webp"))
+        {
+            continue;
+        }
+        if seen.insert(raw.to_string()) {
+            out.push(raw.to_string());
+            if out.len() >= 10 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// The first lines of a converted Markdown file plus its referenced `images/*` as `data:` URIs,
+/// for the result card's Raw / Rendered preview switcher. Strictly scoped to `<md_dir>/images/`.
 #[tauri::command]
 #[specta::specta]
-async fn md_preview(path: String, max_bytes: Option<usize>) -> Result<String, String> {
+async fn md_preview(path: String, max_bytes: Option<usize>) -> Result<MdPreview, String> {
     let p = PathBuf::from(&path);
     if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) {
         return Err("not a Markdown file".into());
     }
-    use std::io::Read;
-    let limit = max_bytes.unwrap_or(6000).min(64_000) as u64;
-    let mut bytes = Vec::new();
-    std::fs::File::open(&p)
-        .and_then(|f| f.take(limit).read_to_end(&mut bytes))
-        .map_err(|e| format!("{}: {e}", p.display()))?;
-    // a cut inside a multi-byte character leaves a replacement character at the end: drop it
-    Ok(String::from_utf8_lossy(&bytes).trim_end_matches('\u{FFFD}').to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine as _;
+        use std::io::Read;
+        let limit = max_bytes.unwrap_or(24_000).min(96_000) as u64;
+        let mut bytes = Vec::new();
+        std::fs::File::open(&p)
+            .and_then(|f| f.take(limit).read_to_end(&mut bytes))
+            .map_err(|e| format!("{}: {e}", p.display()))?;
+        // a cut inside a multi-byte character leaves a replacement character at the end: drop it
+        let text = String::from_utf8_lossy(&bytes).trim_end_matches('\u{FFFD}').to_string();
+
+        let mut images = Vec::new();
+        if let Some(parent) = p.parent()
+            && let Ok(images_root) = std::fs::canonicalize(parent.join("images"))
+        {
+            const MAX_IMAGE_BYTES: u64 = 2_500_000;
+            const MAX_TOTAL_BYTES: usize = 12_000_000;
+            let mut total_bytes = 0usize;
+            for rel in referenced_preview_images(&text) {
+                let candidate = parent.join(&rel);
+                let Ok(canon) = std::fs::canonicalize(&candidate) else { continue };
+                if !canon.starts_with(&images_root) {
+                    continue;
+                }
+                let Ok(meta) = std::fs::metadata(&canon) else { continue };
+                if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_IMAGE_BYTES {
+                    continue;
+                }
+                if total_bytes.saturating_add(meta.len() as usize) > MAX_TOTAL_BYTES {
+                    break;
+                }
+                let Ok(raw) = std::fs::read(&canon) else { continue };
+                total_bytes += raw.len();
+                let mime = match canon.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+                    Some("jpg" | "jpeg") => "image/jpeg",
+                    Some("webp") => "image/webp",
+                    _ => "image/png",
+                };
+                let b64 = base64::engine::general_purpose::STANDARD.encode(&raw);
+                images.push(PreviewImage { path: rel, data_url: format!("data:{mime};base64,{b64}") });
+            }
+        }
+        Ok(MdPreview { text, images })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Set the engine or models folder. `move_files`: move what the current folder holds into the

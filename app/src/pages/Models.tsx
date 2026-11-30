@@ -56,6 +56,8 @@ export default function Models(): JSX.Element {
               ? "Gemma 4 E2B (UD-Q4_K_XL, ~3.7 GB) — default, lighter and faster with lower VRAM usage while keeping Q4 quantization."
               : "Gemma 4 E4B (UD-Q4_K_XL, ~5.3 GB) — optional higher-accuracy variant for figure descriptions and the LLM pass."
           }
+          info="Both variants use Unsloth's QAT UD-Q4_K_XL quantization (never Q2) with the MTP speculative drafter. E2B is lighter, faster, and fits easily on 6–8 GB GPUs; E4B gives maximum detail and reasoning on dense schematics and complex tables."
+          infoDefault="E2B (Q4)"
         >
           <Seg<GemmaModel>
             label="Active Gemma model"

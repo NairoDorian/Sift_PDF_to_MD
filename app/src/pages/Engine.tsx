@@ -238,14 +238,24 @@ export default function Engine(): JSX.Element {
             </div>
           )}
         </Show>
-        <Setting title="Check at startup" desc="Show an indicator on Engine in the sidebar when a newer build is available">
+        <Setting
+          title="Check at startup"
+          desc="Show an indicator on Engine in the sidebar when a newer build is available"
+          info="Checks official ggml-org/llama.cpp GitHub Releases once on launch and shows a dot on the Engine tab when a newer build exists. Never downloads automatically."
+          infoDefault="Off"
+        >
           <Toggle label="Check at startup" checked={settings()?.engine.check_at_startup ?? false} onChange={(v) => saveSetting("engine", "check_at_startup", v)} />
         </Setting>
       </Group>
 
       <div class="two-col">
         <Group title="Build">
-          <Setting title="Backend" desc={`Detected: ${e()?.detected ?? "-"}${e()?.driver_cuda ? ` (NVIDIA driver supports CUDA ${e()?.driver_cuda})` : ""}`}>
+          <Setting
+            title="Backend"
+            desc={`Detected: ${e()?.detected ?? "-"}${e()?.driver_cuda ? ` (NVIDIA driver supports CUDA ${e()?.driver_cuda})` : ""}`}
+            info="Selects which official llama.cpp release archive to install: CUDA 13.5 for NVIDIA GPUs (fastest), Vulkan for AMD/Intel/mixed GPUs, Metal on Apple Silicon, or CPU fallback. Sift never switches your CUDA version on its own."
+            infoDefault={isMac() ? "metal" : "cuda-13.5"}
+          >
             <select
               class="input"
               aria-label="Backend"
@@ -262,6 +272,8 @@ export default function Engine(): JSX.Element {
             <Setting
               title="CUDA runtime"
               desc={e()?.toolkit ? `Using installed CUDA toolkit (${e()?.toolkit})` : "No local CUDA toolkit detected — the official runtime package will be downloaded with the build"}
+              info="Auto reuses a matching local CUDA toolkit when present and downloads llama.cpp's official cudart runtime zip otherwise. Turn Always bundle on to make each engine build self-contained even if you uninstall the system CUDA toolkit."
+              infoDefault="Auto"
             >
               <span class="small muted">Always bundle</span>
               <Toggle label="Always bundle CUDA runtime" disabled={busy()} checked={e()?.include_cudart === "always"} onChange={(v) => saveSetting("engine", "include_cudart", v ? "always" : "auto")} />
@@ -323,7 +335,7 @@ export default function Engine(): JSX.Element {
                       </Show>
                       <Show when={b().previous}>
                         <button class="btn sm" disabled={busy()} onClick={() => void engineAction("rollback")}>
-                          Roll back
+                          <Icon name="rollback" size={13} /> Roll back
                         </button>
                       </Show>
                       <Show when={!b().active && !b().previous}>

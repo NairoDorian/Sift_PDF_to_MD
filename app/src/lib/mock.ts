@@ -10,7 +10,7 @@
    URL parameters drive what it shows:
      ?page=engine          open a page first (setup, convert, engine, models, settings, logs, about)
      ?demo=setup           nothing installed, no folders chosen
-     ?demo=running         a conversion in progress (it stays in the surya stage)
+     ?demo=running         a conversion in progress (?stage=text|surya|refine|describe, default surya)
      ?demo=done            a finished conversion with its Markdown
      ?demo=folder          a finished folder of PDFs
      ?theme=dark|light     force a theme
@@ -66,12 +66,12 @@ const settings: Settings = {
 const state = {
   engineDir: settings.folders.engine_dir,
   modelsDir: settings.folders.models_dir,
-  engineActive: fresh ? null : ("b12368-cuda-13.5" as string | null),
+  engineActive: fresh ? null : ("b12867-cuda-13.5" as string | null),
   installed: { "surya-2.5": !fresh, "surya-layout": !fresh, "gemma-4-e2b-qat": !fresh, "gemma-4-e4b-qat": false } as Record<string, boolean>,
   settings,
   cancel: false,
   stagedAppVersion: null as string | null,
-  previousAppVersion: "1.0.0-beta.2" as string | null,
+  previousAppVersion: "1.0.0" as string | null,
 };
 
 const MODELS: Omit<ModelStatus, "installed" | "missing" | "folder">[] = [
@@ -90,33 +90,62 @@ function models(): ModelStatus[] {
   }));
 }
 
+const SAMPLE_SVG_DATA =
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="170" viewBox="0 0 320 170">
+      <rect width="320" height="170" fill="#ffffff"/>
+      <rect x="14" y="28" width="66" height="114" rx="4" fill="#e5e7eb" stroke="#64748b" stroke-width="1.5"/>
+      <text x="47" y="89" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="700" fill="#111827">MCU</text>
+      <rect x="108" y="18" width="104" height="110" rx="6" fill="#dcfce7" stroke="#475569" stroke-width="1.5"/>
+      <text x="160" y="42" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="700" fill="#111827">LR2021</text>
+      <rect x="122" y="54" width="76" height="24" rx="3" fill="#e0f2fe" stroke="#64748b"/>
+      <text x="160" y="70" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#0f172a">SIMO / LDO</text>
+      <rect x="122" y="90" width="76" height="24" rx="3" fill="#fef3c7" stroke="#d97706"/>
+      <text x="160" y="106" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#78350f">32 MHz TCXO</text>
+      <rect x="240" y="24" width="66" height="48" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+      <text x="273" y="52" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="700" fill="#111827">2.4GHz RF</text>
+      <rect x="240" y="88" width="66" height="54" rx="4" fill="#cbd5e1" stroke="#475569" stroke-width="1.5"/>
+      <text x="273" y="119" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#111827">Sub_GHz RF</text>
+      <path d="M80 62H108M80 96H108M212 48H240M212 112H240" stroke="#3b82f6" stroke-width="2.2"/>
+      <text x="94" y="56" text-anchor="middle" font-family="monospace" font-size="9" fill="#334155">SPI</text>
+      <text x="94" y="90" text-anchor="middle" font-family="monospace" font-size="9" fill="#334155">DIO</text>
+    </svg>`,
+  );
+
 const SAMPLE_MD = `# LR2021 Transceiver
 
-## 1 Overview
+## 1. Overview
 
-The LR2021 is a long-range, low-power transceiver for the sub-GHz and 2.4 GHz bands. It supports
-LoRa, FLRC, (G)FSK and the Sidewalk physical layers.
+The **LR2021** is a long-range, low-power transceiver for the Sub-GHz and 2.4 GHz bands. It supports LoRa, FLRC, (G)FSK and Sidewalk physical layers.
 
 | Parameter | Min | Typ | Max | Unit |
-|---|---|---|---|---|
-| Supply voltage | 1.8 | 3.3 | 3.7 | V |
-| Sleep current | | 0.6 | | uA |
+| --- | --- | --- | --- | --- |
+| Supply voltage (V<sub>CC</sub>) | 1.8 | 3.3 | 3.7 | V |
+| Transmit current (2.4 GHz @ +12 dBm) | - | 28.4 | - | mA |
+| Deep sleep current | - | 583 | - | nA |
 
-![Figure 1: Block diagram](images/page-3-figure-1.png)
+![Figure 1: LR2021 Block Diagram](images/page-3-figure-1.png)
 
-> **Image description:** A block diagram: the RF front end on the left feeds two receive paths
-> (sub-GHz and 2.4 GHz) that meet in the modem, connected to the SPI interface on the right.
+> **Image description:** Block diagram of the LR2021 module architecture.
+>
+> Blocks and Components: MCU, LR2021, SIMO / LDO, 32 MHz TCXO, 2.4GHz RF, Sub_GHz RF.
+>
+> Connections: MCU connects to LR2021 via SPI and DIO lines; LR2021 feeds both 2.4GHz RF and Sub_GHz RF front ends.
 
-### 1.1 Features
+### 1.1. Key Features
+
+- Multi-band RF operation: Sub-GHz (863–928 MHz) and 2.4 GHz ISM
+- Ultra-low receive current: **8.19 mA** (Sub-GHz) and **8.59 mA** (2.4 GHz)
 `;
 
 const SETTINGS_FILE = "C:\\Users\\you\\AppData\\Roaming\\com.nairodorian.sift\\settings.toml";
 
 const handlers: MockCommandHandlers = {
   overview: () => ({
-    version: "1.0.0",
+    version: "1.0.1-dev.1",
     short_commit: "70e8319",
-    lane: "release",
+    lane: "dev",
     settings_file: SETTINGS_FILE,
     portable: false,
     engine_dir: state.engineDir,
@@ -216,7 +245,10 @@ const handlers: MockCommandHandlers = {
       ? { kind: "pdf", name, dir, path, size: 4_812_330, pages: 23 }
       : { kind: "folder", name, dir, path, pdfs: 7, pdfs_all: 12 };
   },
-  mdPreview: () => SAMPLE_MD,
+  mdPreview: () => ({
+    text: SAMPLE_MD,
+    images: [{ path: "images/page-3-figure-1.png", data_url: SAMPLE_SVG_DATA }],
+  }),
   serverCommands: () => {
     const exe = `${state.engineDir}\\${state.engineActive ?? "b12368-cuda-13.5"}\\llama-server.exe`;
     const host = ["--host", "127.0.0.1", "--port", "0"];
@@ -243,10 +275,10 @@ const handlers: MockCommandHandlers = {
     return true;
   },
   aboutInfo: () => ({
-    version: "1.0.0",
+    version: "1.0.1-dev.1",
     short_commit: "70e8319",
     commit: "70e8319000000000000000000000000000000000",
-    lane: "release",
+    lane: "dev",
     target: "x86_64-pc-windows-msvc",
     install_mode: "installed",
     release_key_id: "AC1428C2C05F94EE",
@@ -257,10 +289,10 @@ const handlers: MockCommandHandlers = {
     cpu_threads: 20,
   }),
   appUpdateStatus: () => ({
-    version: "1.0.0",
+    version: "1.0.1-dev.1",
     commit: "70e8319000000000000000000000000000000000",
     short_commit: "70e8319",
-    lane: "release",
+    lane: "dev",
     target: "x86_64-pc-windows-msvc",
     install_mode: "installed",
     can_self_update: true,
@@ -273,9 +305,9 @@ const handlers: MockCommandHandlers = {
   appUpdateCheck: async () => {
     await wait(350);
     const ln = state.settings.updates.lane === "release" ? "release" : "dev";
-    const latest = ln === "release" ? "1.0.0" : "1.0.1-dev.1";
+    const latest = ln === "release" ? "1.0.1" : "1.0.1-dev.2";
     return {
-      current_version: "1.0.0",
+      current_version: "1.0.1-dev.1",
       current_commit: "70e8319",
       lane: ln,
       latest_version: latest,
@@ -306,8 +338,8 @@ const handlers: MockCommandHandlers = {
       await wait(150);
       await events.appUpdateProgress.emit({ phase: "extracting", done: 0, total: 0 });
       await wait(150);
-      state.stagedAppVersion = "1.0.0-beta.4";
-      await events.appUpdateDone.emit({ ok: true, version: "1.0.0-beta.4", error: null });
+      state.stagedAppVersion = "1.0.1-dev.2";
+      await events.appUpdateDone.emit({ ok: true, version: "1.0.1-dev.2", error: null });
     })();
     return null;
   },
@@ -318,9 +350,9 @@ const handlers: MockCommandHandlers = {
   doctorCheck: async ({ online }) => {
     await wait(online ? 450 : 80);
     return {
-      version: "1.0.0",
+      version: "1.0.1-dev.1",
       short_commit: "70e8319",
-      lane: "release",
+      lane: "dev",
       target: "x86_64-pc-windows-msvc",
       os: "windows",
       arch: "x86_64",
@@ -409,7 +441,7 @@ const siftEvent = (e: SiftEvent) => events.siftEvent.emit(e as unknown as Value)
 async function runJob(input: string) {
   const folder = demo === "folder";
   const files = folder ? ["Wio-E5 module.pdf", "LR2021 datasheet.pdf", "STM32WL55 reference.pdf"] : [input.split("\\").pop() ?? input];
-  const holdInSurya = demo === "running";
+  const holdStage = demo === "running" ? (params.get("stage") ?? "surya") : "";
   await siftEvent({ type: "job_start", files: files.length, output: "C:\\Docs\\Datasheets", mode: "hybrid", describer: "gemma", engine: state.engineActive, skipped: folder ? 4 : 0 });
   for (let f = 0; f < files.length; f++) {
     const file = `C:\\Docs\\Datasheets\\${files[f]}`;
@@ -423,21 +455,37 @@ async function runJob(input: string) {
       }
       return true;
     };
+    if (holdStage === "text") {
+      await siftEvent({ type: "stage", file, name: "text", done: 14, total: 23 });
+      return;
+    }
     if (!(await step("text", 23, 30))) break;
+    if (holdStage === "layout") {
+      await siftEvent({ type: "stage", file, name: "layout", done: 16, total: 23 });
+      return;
+    }
     if (!(await step("layout", 23, 60))) break;
     if (!(await step("build", 23, 40))) break;
     await siftEvent({ type: "server", model: "surya", state: "starting" });
     await wait(150);
     await siftEvent({ type: "server", model: "surya", state: "ready", seconds: 3.1 });
-    if (holdInSurya) {
-      await siftEvent({ type: "stage", file, name: "surya", done: 12, total: 40 });
+    if (holdStage === "surya") {
+      await siftEvent({ type: "stage", file, name: "surya", done: 18, total: 33 });
       return;
     }
-    if (!(await step("surya", 40, 40))) break;
+    if (!(await step("surya", 33, 40))) break;
     await siftEvent({ type: "server", model: "surya", state: "stopped" });
     await siftEvent({ type: "server", model: "gemma", state: "ready", seconds: 4.2 });
-    if (!(await step("refine", 4, 60))) break;
-    if (!(await step("describe", 16, 50))) break;
+    if (holdStage === "refine") {
+      await siftEvent({ type: "stage", file, name: "refine", done: 0, total: 1 });
+      return;
+    }
+    if (!(await step("refine", 1, 60))) break;
+    if (holdStage === "describe") {
+      await siftEvent({ type: "stage", file, name: "describe", done: 3, total: 15 });
+      return;
+    }
+    if (!(await step("describe", 15, 50))) break;
     await siftEvent({ type: "server", model: "gemma", state: "stopped" });
     const stem = files[f].replace(/\.pdf$/i, "");
     await siftEvent({

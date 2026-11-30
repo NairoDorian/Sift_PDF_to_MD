@@ -2,7 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { commands } from "../lib/api";
 import { anyModelDownloading, converting, engineBusy, openPath, overview, pickFolder, refresh } from "../lib/store";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 /* The building blocks of every page, after ZER0's components/ui (SettingsGroup, SettingContainer,
    ToggleSwitch, Button): a titled box of rows, each row a title, a description and a control. */
@@ -33,17 +33,44 @@ export function Group(props: { title: string; aside?: JSX.Element; children: JSX
   );
 }
 
+/** Hover/focus info bubble explaining an option in plain language (what it does, speed/quality
+ * trade-offs, and its default). Pure CSS popover — zero timers, keyboard-accessible. */
+export function InfoTip(props: { text: string; defaultValue?: string; align?: "left" | "right" }): JSX.Element {
+  return (
+    <span class={["info-tip", props.align === "right" ? "align-right" : "align-left"]}>
+      <button type="button" class="info-trigger" aria-label={`About this option: ${props.text}`}>
+        i
+      </button>
+      <span class="info-bubble" role="tooltip">
+        <span class="info-body">{props.text}</span>
+        <Show when={props.defaultValue}>
+          <span class="info-def">Default: {props.defaultValue}</span>
+        </Show>
+      </span>
+    </span>
+  );
+}
+
 export function Setting(props: {
   title: JSX.Element;
   desc?: JSX.Element;
+  info?: string;
+  infoDefault?: string;
+  infoAlign?: "left" | "right";
+  sub?: boolean;
   children?: JSX.Element;
   disabled?: boolean;
   compact?: boolean;
 }): JSX.Element {
   return (
-    <div class={["setting", { disabled: props.disabled, compact: props.compact }]}>
+    <div class={["setting", { disabled: props.disabled, compact: props.compact, sub: props.sub }]}>
       <div class="what">
-        <div class="title">{props.title}</div>
+        <div class="title">
+          <span>{props.title}</span>
+          <Show when={props.info}>
+            {(tip) => <InfoTip text={tip()} defaultValue={props.infoDefault} align={props.infoAlign} />}
+          </Show>
+        </div>
         <Show when={props.desc}>
           <div class="desc">{props.desc}</div>
         </Show>
@@ -113,9 +140,17 @@ export function Callout(props: { kind?: "info" | "warn" | "error"; children: JSX
   );
 }
 
-/** A destructive button that asks once, inline (no dialog): the first click arms it for a few
- * seconds, the second one acts. */
-export function ConfirmButton(props: { label: string; confirm: string; onConfirm: () => void; disabled?: boolean }): JSX.Element {
+/** An action button that asks once, inline (no dialog): the first click arms it for a few
+ * seconds, the second one acts. Defaults to a destructive delete style (`trash` + `danger`), or
+ * accepts a custom icon/tone (e.g. `icon="rollback"` with `tone="default"` for Roll back). */
+export function ConfirmButton(props: {
+  label: string;
+  confirm: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+  icon?: IconName;
+  tone?: "danger" | "default";
+}): JSX.Element {
   const [armed, setArmed] = createSignal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const disarm = () => {
@@ -134,9 +169,16 @@ export function ConfirmButton(props: { label: string; confirm: string; onConfirm
     disarm();
     props.onConfirm();
   };
+  const baseIcon = (): IconName => props.icon ?? "trash";
+  const isDanger = () => (props.tone ?? "danger") === "danger";
   return (
-    <button class={["btn sm danger", { armed: armed() }]} disabled={props.disabled} onClick={click} onBlur={disarm}>
-      <Icon name={armed() ? "alert" : "trash"} size={13} /> {armed() ? props.confirm : props.label}
+    <button
+      class={["btn sm", { danger: isDanger(), "warn-confirm": !isDanger(), armed: armed() }]}
+      disabled={props.disabled}
+      onClick={click}
+      onBlur={disarm}
+    >
+      <Icon name={armed() ? "alert" : baseIcon()} size={13} /> {armed() ? props.confirm : props.label}
     </button>
   );
 }

@@ -142,7 +142,7 @@ fn bundle_bases() -> Vec<PathBuf> {
 
 /// Shipped prompts (surya's prompts word for word, description prompts): `SIFT_PROMPTS_DIR`,
 /// else `prompts/` in the app's resource folder, next to the executable, or in an ancestor folder
-/// (development: the repository's `prompts/`).
+/// (development: the repository's `prompts/`). Never embeds a build-machine path in release builds.
 pub fn prompts_dir() -> PathBuf {
     if let Ok(p) = std::env::var("SIFT_PROMPTS_DIR") {
         return PathBuf::from(p);
@@ -153,10 +153,18 @@ pub fn prompts_dir() -> PathBuf {
             return p;
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../prompts")
+    #[cfg(debug_assertions)]
+    {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../prompts")
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        exe_dir().unwrap_or_default().join("prompts")
+    }
 }
 
 /// The model catalog (`catalog/*.toml`: pinned files of surya, its layout model and Gemma).
+/// Never embeds a build-machine path in release builds.
 pub fn catalog_dir() -> PathBuf {
     if let Ok(p) = std::env::var("SIFT_CATALOG_DIR") {
         return PathBuf::from(p);
@@ -167,7 +175,14 @@ pub fn catalog_dir() -> PathBuf {
             return p;
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../catalog")
+    #[cfg(debug_assertions)]
+    {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../catalog")
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        exe_dir().unwrap_or_default().join("catalog")
+    }
 }
 
 /// Read a text file as Python's `read_text` does (universal newlines: CRLF and CR -> LF).

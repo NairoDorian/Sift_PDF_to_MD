@@ -24,6 +24,16 @@ pub struct ConvertRequest {
     pub describer: String,
     /// the LLM pass (`[llm] enabled`)
     pub llm: bool,
+    /// chain-of-thought reasoning during the LLM pass (`[llm] reasoning`)
+    pub llm_reasoning: Option<bool>,
+    /// refine unnumbered heading hierarchy (`[llm] headings`)
+    pub llm_headings: Option<bool>,
+    /// join tables split across pages (`[llm] table_merge`)
+    pub llm_table_merge: Option<bool>,
+    /// Gemma thinking/reasoning for figure descriptions (`"off"` or `"on"`, `[gemma] reasoning`)
+    pub gemma_reasoning: Option<String>,
+    /// have Surya read text labels inside raster figures before Gemma describes them (`[describe] figure_ocr`)
+    pub figure_ocr: Option<bool>,
     /// `hybrid` or `full-ocr`
     pub mode: String,
     /// `auto` or `markdown`
@@ -117,6 +127,22 @@ pub enum InputInfo {
         /// with its subfolders (what a recursive run converts)
         pdfs_all: usize,
     },
+}
+
+/// One extracted figure embedded as a `data:` URI for the Convert page's rendered Markdown viewer.
+#[derive(Serialize, Type)]
+pub struct PreviewImage {
+    /// Relative path as written in the Markdown (e.g. `"images/p005-diagram-01.png"`).
+    pub path: String,
+    /// Base64 `data:image/...` URL allowed by the window's strict `img-src 'self' data:` CSP.
+    pub data_url: String,
+}
+
+/// The Convert page's Markdown preview: the first lines of `.md` plus any referenced local images.
+#[derive(Serialize, Type)]
+pub struct MdPreview {
+    pub text: String,
+    pub images: Vec<PreviewImage>,
 }
 
 /// What `set_folder` moved from the previous folder (nothing when used as it is).

@@ -1,6 +1,8 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { Icon } from "../components/Icon";
+import { LiveAssembly } from "../components/LiveAssembly";
+import { MarkdownPreview } from "../components/MarkdownPreview";
 import { SiftFlow } from "../components/SiftFlow";
 import { Callout, DocGlyph, Group, PageHead, Progress, Seg, Setting, Toggle } from "../components/ui";
 import { clock, dirName, fileName, joinPath, plural, seconds, size, stem } from "../lib/format";
@@ -248,19 +250,6 @@ function outputPlace(): string {
   return i.kind === "pdf" ? joinPath(i.dir, stem(i.name)) : i.path;
 }
 
-function Preview(props: { text: string }): JSX.Element {
-  const lines = () => props.text.split("\n").slice(0, 60);
-  return (
-    <div class="md-sheet">
-      <For each={lines()}>
-        {(l) => <div class={/^#{1,6}\s/.test(l) ? "h" : l.startsWith(">") ? "q" : undefined}>{l || " "}</div>}
-      </For>
-    </div>
-  );
-}
-
-const GHOST = [42, 88, 74, 92, 60, 85, 30, 78, 66, 90, 55, 81];
-
 /** What Cancel left behind, true for one PDF or a folder: the PDF in progress is never written
  * (Runtime::check_cancel), files finished before it are complete. */
 function cancelNote(j: Job): string {
@@ -284,7 +273,6 @@ function MarkdownCard(): JSX.Element {
     const p = await pickFolder("Choose output folder");
     if (p) setRunOptions((o) => ({ ...o, output: p }));
   };
-  const ghostCount = () => Math.max(1, Math.round((j()?.progress ?? 0) * GHOST.length));
   const stat = (k: string) => single()?.stats[k] ?? 0;
   const idleSummary = () =>
     `Includes images at ${settings()?.convert.image_dpi ?? 300} DPI${settings()?.convert.describer !== "off" ? ", figure descriptions," : ""} and a verification report`;
@@ -342,13 +330,7 @@ function MarkdownCard(): JSX.Element {
               <div style={{ "margin-top": "12px" }}>
                 <Progress value={cur().progress} max={1} />
               </div>
-              <div class="md-sheet">
-                <div class="ghost-lines">
-                  <For each={GHOST.slice(0, ghostCount())}>
-                    {(w, i) => <i class={{ h: i() === 0 || i() === 5, caret: i() === ghostCount() - 1 }} style={{ width: `${w}%` }} />}
-                  </For>
-                </div>
-              </div>
+              <LiveAssembly job={cur()} />
             </Show>
 
             <Show when={cur().state === "failed" || cur().state === "cancelled"}>
@@ -404,7 +386,7 @@ function MarkdownCard(): JSX.Element {
                     </div>
                   </div>
                   <Show when={cur().preview}>
-                    <Preview text={cur().preview} />
+                    <MarkdownPreview text={cur().preview} images={cur().previewImages} previewKey={`${r().md ?? ""}:${cur().ended ?? 0}`} />
                   </Show>
                 </>
               )}
@@ -452,6 +434,8 @@ function MarkdownCard(): JSX.Element {
 function Options(): JSX.Element {
   const s = () => settings();
   const off = () => !s() || converting();
+  const describeOn = () => (s()?.convert.describer ?? "gemma") !== "off";
+  const llmOn = () => s()?.llm.enabled ?? true;
   const dpis = () => {
     const cur = s()?.convert.image_dpi ?? 300;
     const base = [150, 200, 300, 400, 600];
@@ -459,19 +443,141 @@ function Options(): JSX.Element {
   };
   return (
     <Group title="Options" aside={<span class="small muted">Saved</span>}>
-      <Setting title="Image descriptions" desc="Gemma describes every figure">
-        <Toggle label="Image descriptions" disabled={off()} checked={s()?.convert.describer !== "off"} onChange={(v) => saveSetting("convert", "describer", v ? "gemma" : "off")} />
+      <Setting
+        title="Image descriptions"
+        desc="Gemma describes every extracted figure"
+        info="Runs your active local Gemma 4 model on each extracted diagram, chart, or photo and writes a structured '> Image description:' blockquote right under the image so figures become searchable in Obsidian and readable by AI tools. Turning this off skips figure descriptions for much faster runs."
+        infoDefault="On (Gemma 4)"
+        infoAlign="right"
+      >
+        <Toggle
+          label="Image descriptions"
+          disabled={off()}
+          checked={describeOn()}
+          onChange={(v) => saveSetting("convert", "describer", v ? "gemma" : "off")}
+        />
       </Setting>
-      <Setting title="LLM pass" desc="Gemma refines heading levels, split tables, and formulas">
-        <Toggle label="LLM pass" disabled={off()} checked={s()?.llm.enabled ?? true} onChange={(v) => saveSetting("llm", "enabled", v)} />
+      <Setting
+        sub
+        compact
+        title="Read figure labels"
+        desc="Surya reads text inside raster figures first"
+        info="Before Gemma describes a raster figure or schematic, Surya 2.5 reads its tiny labels, pin names, and axis numbers and passes those exact spellings to Gemma. Prevents misread part numbers and units at very little extra time."
+        infoDefault="On"
+        infoAlign="right"
+        disabled={off() || !describeOn()}
+      >
+        <Toggle
+          label="Read figure labels"
+          disabled={off() || !describeOn()}
+          checked={s()?.describe.figure_ocr ?? true}
+          onChange={(v) => saveSetting("describe", "figure_ocr", v)}
+        />
       </Setting>
-      <Setting title="Scanned PDF" desc="Surya reads every page via OCR, ignoring the text layer">
+      <Setting
+        sub
+        compact
+        title="Description thinking"
+        desc="Gemma chain-of-thought for figures"
+        info="Enables Gemma's internal thinking tokens while describing figures. Can improve reasoning on very dense schematics or multi-curve plots, but noticeably increases conversion time per image. Off is recommended for fast, grounded descriptions."
+        infoDefault="Off"
+        infoAlign="right"
+        disabled={off() || !describeOn()}
+      >
+        <Toggle
+          label="Description thinking"
+          disabled={off() || !describeOn()}
+          checked={s()?.gemma.reasoning === "on"}
+          onChange={(v) => saveSetting("gemma", "reasoning", v ? "on" : "off")}
+        />
+      </Setting>
+
+      <Setting
+        title="LLM pass"
+        desc="Headings, split tables, formulas, review"
+        info="Runs Gemma 4 after Surya to refine unnumbered heading hierarchy, join tables broken across page breaks, recover missing equations, and run a guarded review on tables that failed PDF cross-checks (any edit not grounded in the PDF text is automatically refused)."
+        infoDefault="On"
+        infoAlign="right"
+      >
+        <Toggle label="LLM pass" disabled={off()} checked={llmOn()} onChange={(v) => saveSetting("llm", "enabled", v)} />
+      </Setting>
+      <Setting
+        sub
+        compact
+        title="LLM thinking"
+        desc="Reasoning during heading & table passes"
+        info="Turns on Gemma's chain-of-thought reasoning during the LLM pass (heading levels and split-table merges). Measured to raise unnumbered heading hierarchy accuracy from 13/23 to 23/23; turn off for faster LLM passes on long PDFs."
+        infoDefault="On"
+        infoAlign="right"
+        disabled={off() || !llmOn()}
+      >
+        <Toggle
+          label="LLM thinking"
+          disabled={off() || !llmOn()}
+          checked={s()?.llm.reasoning ?? true}
+          onChange={(v) => saveSetting("llm", "reasoning", v)}
+        />
+      </Setting>
+      <Setting
+        sub
+        compact
+        title="Join split tables"
+        desc="Merge tables broken across page breaks"
+        info="Detects tables that continue onto the next page and asks Gemma (looking at both table crops) whether to stitch them into one continuous table. Keeps long pinouts and electrical spec tables intact."
+        infoDefault="On"
+        infoAlign="right"
+        disabled={off() || !llmOn()}
+      >
+        <Toggle
+          label="Join split tables"
+          disabled={off() || !llmOn()}
+          checked={s()?.llm.table_merge ?? true}
+          onChange={(v) => saveSetting("llm", "table_merge", v)}
+        />
+      </Setting>
+      <Setting
+        sub
+        compact
+        title="Refine headings"
+        desc="Fix unnumbered # / ## / ### hierarchy"
+        info="Uses 3-vote majority with Gemma to assign clean Markdown heading depths (#, ##, ###) to unnumbered headings so the document outline matches the PDF's real structure in Obsidian and GitHub."
+        infoDefault="On"
+        infoAlign="right"
+        disabled={off() || !llmOn()}
+      >
+        <Toggle
+          label="Refine headings"
+          disabled={off() || !llmOn()}
+          checked={s()?.llm.headings ?? true}
+          onChange={(v) => saveSetting("llm", "headings", v)}
+        />
+      </Setting>
+
+      <Setting
+        title="Scanned PDF"
+        desc="Full-page OCR, ignoring text layer"
+        info="By default (Hybrid), Sift reads digital body text directly from the PDF text layer (exact and instant) and sends only tables, formulas, and bad pages to Surya. Turn this on to ignore broken/misaligned embedded text and have Surya OCR every page."
+        infoDefault="Off (Hybrid)"
+        infoAlign="right"
+      >
         <Toggle label="Scanned PDF" disabled={off()} checked={s()?.convert.mode === "full-ocr"} onChange={(v) => saveSetting("convert", "mode", v ? "full-ocr" : "hybrid")} />
       </Setting>
-      <Setting title="Keep page headers" desc="Keep running page headers and footers in the output">
+      <Setting
+        title="Keep page headers"
+        desc="Keep running page headers and footers"
+        info="By default, Sift strips repeated page headers, footers, copyright notices, and page numbers so paragraphs and tables flow uninterrupted. Turn this on if you need running headers or document revision footers preserved."
+        infoDefault="Off (Strip)"
+        infoAlign="right"
+      >
         <Toggle label="Keep page headers" disabled={off()} checked={s()?.convert.keep_headers ?? false} onChange={(v) => saveSetting("convert", "keep_headers", v)} />
       </Setting>
-      <Setting title="Tables" desc={s()?.convert.tables === "markdown" ? "Always use Markdown pipe tables" : "Use HTML tables only for merged cells"}>
+      <Setting
+        title="Tables"
+        desc={s()?.convert.tables === "markdown" ? "Always emit Markdown pipe tables" : "HTML only when cells merge"}
+        info="Auto emits clean GFM pipe tables whenever possible and falls back to compact HTML <table> only when cells span multiple rows or columns (supported by Obsidian, VS Code, and GitHub). Choose Pipe to force plain Markdown pipe tables everywhere."
+        infoDefault="Auto"
+        infoAlign="right"
+      >
         <Seg
           label="Tables"
           disabled={off()}
@@ -483,7 +589,13 @@ function Options(): JSX.Element {
           onChange={(v) => saveSetting("convert", "tables", v)}
         />
       </Setting>
-      <Setting title="Image resolution" desc="Resolution (DPI) for extracted figure images">
+      <Setting
+        title="Image resolution"
+        desc="DPI for extracted figure PNGs"
+        info="Resolution used when cropping figures, plots, and diagrams into the images/ folder. 300 DPI keeps tiny schematic labels sharp for reading and zooming; lower values (150–200 DPI) reduce PNG file size."
+        infoDefault="300 DPI"
+        infoAlign="right"
+      >
         <select
           class="input"
           aria-label="Image resolution"
@@ -509,7 +621,13 @@ function ThisRun(): JSX.Element {
   const pageErr = () => pagesError(runOptions().pages);
   return (
     <Group title="This run">
-      <Setting title="Pages" desc={pageErr() ? <span class="error-text">{pageErr()}</span> : "e.g. 1-5, 137 (leave blank for all)"}>
+      <Setting
+        title="Pages"
+        desc={pageErr() ? <span class="error-text">{pageErr()}</span> : "e.g. 1-5, 137 (blank = all)"}
+        info="Convert only specific 1-based pages or ranges for this run (for example '1-5, 12, 20-'). Great for testing a single dense table or chapter before converting a 250-page manual. Not saved to defaults."
+        infoDefault="All pages"
+        infoAlign="right"
+      >
         <input
           class="input mono"
           style={{ width: "96px" }}
@@ -523,10 +641,24 @@ function ThisRun(): JSX.Element {
           }}
         />
       </Setting>
-      <Setting title="Include subfolders" desc="Mirror subfolder structure in output" disabled={!folder()}>
+      <Setting
+        title="Include subfolders"
+        desc="Mirror subfolder tree in output"
+        info="When converting a folder of PDFs, recursively convert PDFs inside nested subfolders and preserve the exact directory hierarchy in the output folder."
+        infoDefault="Off"
+        infoAlign="right"
+        disabled={!folder()}
+      >
         <Toggle label="Include subfolders" disabled={!folder() || converting()} checked={runOptions().recursive} onChange={(v) => setRunOptions((o) => ({ ...o, recursive: v }))} />
       </Setting>
-      <Setting title="Reconvert existing" desc="Overwrite Markdown even if already up to date" disabled={!folder()}>
+      <Setting
+        title="Reconvert existing"
+        desc="Overwrite existing Markdown outputs"
+        info="In folder mode, Sift normally skips PDFs that already have an up-to-date Markdown output folder. Turn this on to force re-conversion of every PDF in the folder."
+        infoDefault="Off (Skip existing)"
+        infoAlign="right"
+        disabled={!folder()}
+      >
         <Toggle label="Reconvert existing" disabled={!folder() || converting()} checked={runOptions().force} onChange={(v) => setRunOptions((o) => ({ ...o, force: v }))} />
       </Setting>
     </Group>

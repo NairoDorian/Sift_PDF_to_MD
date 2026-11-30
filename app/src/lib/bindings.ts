@@ -21,8 +21,11 @@ export const commands = {
 	 * at its top level and with its subfolders: the same list a conversion walks, `batch::find_pdfs`).
 	 */
 	inputInfo: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<InputInfo_Serialize>("input_info", { path }, options),
-	/** The first lines of a converted Markdown file, for the result card. */
-	mdPreview: (path: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("md_preview", { path, maxBytes }, options),
+	/**
+	 * The first lines of a converted Markdown file plus its referenced `images/*` as `data:` URIs,
+	 * for the result card's Raw / Rendered preview switcher. Strictly scoped to `<md_dir>/images/`.
+	 */
+	mdPreview: (path: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<MdPreview>("md_preview", { path, maxBytes }, options),
 	/** The model servers' command lines as Sift would start them now (Engine page, read-only). */
 	serverCommands: (options?: InvokeOptions) => __TAURI_INVOKE<ServerCommand[]>("server_commands", undefined, options),
 	/**
@@ -249,6 +252,16 @@ export type ConvertRequest_Deserialize = {
 	describer: string,
 	/**  the LLM pass (`[llm] enabled`) */
 	llm: boolean,
+	/**  chain-of-thought reasoning during the LLM pass (`[llm] reasoning`) */
+	llm_reasoning?: boolean | null,
+	/**  refine unnumbered heading hierarchy (`[llm] headings`) */
+	llm_headings?: boolean | null,
+	/**  join tables split across pages (`[llm] table_merge`) */
+	llm_table_merge?: boolean | null,
+	/**  Gemma thinking/reasoning for figure descriptions (`"off"` or `"on"`, `[gemma] reasoning`) */
+	gemma_reasoning?: string | null,
+	/**  have Surya read text labels inside raster figures before Gemma describes them (`[describe] figure_ocr`) */
+	figure_ocr?: boolean | null,
 	/**  `hybrid` or `full-ocr` */
 	mode: string,
 	/**  `auto` or `markdown` */
@@ -272,6 +285,16 @@ export type ConvertRequest_Serialize = {
 	describer: string,
 	/**  the LLM pass (`[llm] enabled`) */
 	llm: boolean,
+	/**  chain-of-thought reasoning during the LLM pass (`[llm] reasoning`) */
+	llm_reasoning: boolean | null,
+	/**  refine unnumbered heading hierarchy (`[llm] headings`) */
+	llm_headings: boolean | null,
+	/**  join tables split across pages (`[llm] table_merge`) */
+	llm_table_merge: boolean | null,
+	/**  Gemma thinking/reasoning for figure descriptions (`"off"` or `"on"`, `[gemma] reasoning`) */
+	gemma_reasoning: string | null,
+	/**  have Surya read text labels inside raster figures before Gemma describes them (`[describe] figure_ocr`) */
+	figure_ocr: boolean | null,
 	/**  `hybrid` or `full-ocr` */
 	mode: string,
 	/**  `auto` or `markdown` */
@@ -729,6 +752,12 @@ export type Llm_Serialize = {
 	reasoning: boolean,
 };
 
+/**  The Convert page's Markdown preview: the first lines of `.md` plus any referenced local images. */
+export type MdPreview = {
+	text: string,
+	images: PreviewImage[],
+};
+
 export type Meters = Meters_Serialize | Meters_Deserialize;
 
 /**  The footer's meters, once a second while the window shows (`meters`). */
@@ -877,6 +906,14 @@ export type Overview_Serialize = {
 	check_at_startup: boolean,
 	app_check_at_startup: boolean,
 	app_download_in_background: boolean,
+};
+
+/**  One extracted figure embedded as a `data:` URI for the Convert page's rendered Markdown viewer. */
+export type PreviewImage = {
+	/**  Relative path as written in the Markdown (e.g. `"images/p005-diagram-01.png"`). */
+	path: string,
+	/**  Base64 `data:image/...` URL allowed by the window's strict `img-src 'self' data:` CSP. */
+	data_url: string,
 };
 
 export type RestartSession = RestartSession_Serialize | RestartSession_Deserialize;
@@ -1120,7 +1157,7 @@ export type MockCommandHandlers = {
     pickFolder: (args: { title: string }) => string | null | Promise<string | null>,
     pickPdf: () => string | null | Promise<string | null>,
     inputInfo: (args: { path: string }) => InputInfo_Serialize | Promise<InputInfo_Serialize>,
-    mdPreview: (args: { path: string; maxBytes: number | null }) => string | Promise<string>,
+    mdPreview: (args: { path: string; maxBytes: number | null }) => MdPreview | Promise<MdPreview>,
     serverCommands: () => ServerCommand[] | Promise<ServerCommand[]>,
     serverLog: (args: { model: string; output: string }) => ServerLog_Serialize | Promise<ServerLog_Serialize>,
     setFolder: (args: { kind: FolderKind; path: string; moveFiles: boolean }) => FolderMove | Promise<FolderMove>,

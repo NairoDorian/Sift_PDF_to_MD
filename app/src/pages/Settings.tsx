@@ -236,10 +236,13 @@ export default function SettingsPage(): JSX.Element {
                 : `Roll back to ${status()!.previous_version}`
             }
             desc="Restore the previous installed version kept in .previous (your settings, engine, and models stay untouched)"
+            info="Restores the exact previous Sift binary kept alongside your installation and restarts automatically. Your settings.toml, llama.cpp builds, and downloaded models are never touched."
           >
             <ConfirmButton
               label="Roll back"
               confirm="Restart & roll back?"
+              icon="rollback"
+              tone="default"
               disabled={busy() || appUpdateInstalling() || appUpdateDownloading()}
               onConfirm={() => void rollbackAppUpdate()}
             />
@@ -253,6 +256,8 @@ export default function SettingsPage(): JSX.Element {
               ? "Official numbered releases (Semantic Versioning: 1.0.0, 1.0.1, 1.1.0)"
               : "Preview and development builds ahead of stable releases (also receives stable releases)"
           }
+          info="Releases tracks stable numbered builds (1.0.0, 1.0.1, 1.1.0). Dev builds adds early preview builds (e.g. 1.0.1-dev.1) so you can try UI and accuracy improvements before the next stable release."
+          infoDefault="Follows installed build lane"
         >
           <Seg<UpdateLane>
             label="Update lane"
@@ -265,7 +270,12 @@ export default function SettingsPage(): JSX.Element {
           />
         </Setting>
 
-        <Setting title="Check for app updates at startup" desc="Read GitHub Releases when Sift opens and show a dot on Settings when a newer build exists">
+        <Setting
+          title="Check for app updates at startup"
+          desc="Read GitHub Releases when Sift opens and show a dot on Settings when a newer build exists"
+          info="Reads only the GitHub Releases feed when Sift launches—nothing is downloaded automatically unless you also enable background downloads below."
+          infoDefault="Off"
+        >
           <Toggle
             label="Check for app updates at startup"
             checked={settings()?.updates.check_at_startup ?? false}
@@ -280,6 +290,8 @@ export default function SettingsPage(): JSX.Element {
               ? "When a startup check finds a newer build, download and verify it quietly so Restart to install is instant"
               : "Available on per-user Windows installs (disabled on development builds and system packages)"
           }
+          info="Downloads and verifies the SHA-256 checksum and Minisign Ed25519 signature in the background when a startup check finds an update. Sift never restarts on its own—you still click Restart to install."
+          infoDefault="Off"
         >
           <Toggle
             label="Download updates in background"
@@ -289,7 +301,12 @@ export default function SettingsPage(): JSX.Element {
           />
         </Setting>
 
-        <Setting title="Reopen where I left off after restart" desc="Remember the current page, selected PDF or folder, and run options across an update restart">
+        <Setting
+          title="Reopen where I left off after restart"
+          desc="Remember the current page, selected PDF or folder, and run options across an update restart"
+          info="Saves your active tab, chosen PDF or folder path, and per-run options (like page range) right before an update swap and restores them automatically when the new version opens."
+          infoDefault="On"
+        >
           <Toggle
             label="Reopen where I left off after restart"
             checked={settings()?.updates.reopen_after_restart ?? true}
@@ -300,7 +317,12 @@ export default function SettingsPage(): JSX.Element {
 
       <div class="two-col">
         <Group title="Appearance">
-          <Setting title="Theme" desc="Follows your operating system theme">
+          <Setting
+            title="Theme"
+            desc="Follows your operating system theme"
+            info="System follows your OS light/dark preference automatically. Choose Dark or Light to lock Sift's palette independently."
+            infoDefault="System"
+          >
             <Seg<Theme>
               label="Theme"
               value={theme()}
@@ -323,6 +345,8 @@ export default function SettingsPage(): JSX.Element {
                   ? "Play all animations"
                   : "Disable animations"
             }
+            info="System follows your OS reduced-motion setting (such as Windows Animation effects). Choose On to play the full sifting and live Markdown assembly animations regardless of OS settings, or Off to keep everything static."
+            infoDefault="System"
           >
             <Seg<Motion>
               label="Motion"
@@ -345,6 +369,9 @@ export default function SettingsPage(): JSX.Element {
                 ? "Run both models at once (recommended with >6.3 GB free VRAM)"
                 : "Run Surya first, then Gemma (uses less memory; faster on 8 GB GPUs)"
             }
+            info="One by one stops Surya before starting Gemma (~2.2 GB peak VRAM, faster on 8 GB GPUs because nothing spills to system RAM). Together keeps both servers loaded concurrently (~5.8 GB VRAM, ideal for 12 GB+ GPUs)."
+            infoDefault="One by one (Sequential)"
+            infoAlign="right"
           >
             <Seg
               label="Model scheduling"

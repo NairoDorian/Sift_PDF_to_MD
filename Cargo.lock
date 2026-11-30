@@ -4425,9 +4425,10 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sift-app"
-version = "1.0.0"
+version = "1.0.1-dev.1"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "serde",
  "serde_json",
  "sift-cli",
@@ -4444,7 +4445,7 @@ dependencies = [
 
 [[package]]
 name = "sift-cli"
-version = "1.0.0"
+version = "1.0.1-dev.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4455,7 +4456,7 @@ dependencies = [
 
 [[package]]
 name = "sift-core"
-version = "1.0.0"
+version = "1.0.1-dev.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4482,7 +4483,7 @@ dependencies = [
 
 [[package]]
 name = "sift-sign"
-version = "1.0.0"
+version = "1.0.1-dev.1"
 dependencies = [
  "anyhow",
  "minisign",

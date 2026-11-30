@@ -135,7 +135,83 @@ fn detect_nvidia_gpus() -> Vec<DetectedGpu> {
         .collect()
 }
 
-fn detect_cuda_toolkit_version() -> Option<String> {
+/// Parse NVIDIA's CUDA Toolkit `version.json` (`{ "cuda": { "version": "13.5.0" }, "cuda_nvcc": { "version": "13.5.37" } }`).
+fn parse_cuda_version_json(text: &str) -> (Option<String>, Option<String>) {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return (None, None);
+    };
+    let sdk = v["cuda"]["version"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    let nvcc = v["cuda_nvcc"]["version"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    (sdk, nvcc)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct InstalledCuda {
+    /// CUDA Toolkit SDK version from `version.json` or `CUDA_PATH` (e.g. `"13.5.0"` or `"13.5"`).
+    sdk_version: Option<String>,
+    /// `nvcc` compiler component version (e.g. `"13.5.37"`), which has its own patch number distinct
+    /// from the CUDA SDK release label (`"13.5.0"`).
+    nvcc_version: Option<String>,
+}
+
+impl InstalledCuda {
+    fn display_version(&self) -> Option<String> {
+        self.sdk_version.clone().or_else(|| self.nvcc_version.clone())
+    }
+}
+
+fn find_nvcc_root() -> Option<PathBuf> {
+    let finder = if cfg!(windows) { "where" } else { "which" };
+    let mut cmd = Command::new(finder);
+    cmd.arg("nvcc");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let o = cmd.output().ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    let first = String::from_utf8_lossy(&o.stdout).lines().next()?.trim().to_string();
+    if first.is_empty() {
+        return None;
+    }
+    // `<root>/bin/nvcc(.exe)` -> `<root>`
+    PathBuf::from(first).parent()?.parent().map(PathBuf::from)
+}
+
+fn detect_cuda_toolkit() -> Option<InstalledCuda> {
+    let mut found = InstalledCuda::default();
+
+    // 1. Prefer NVIDIA's official `version.json` in `CUDA_PATH` or next to `nvcc`: it carries the
+    //    true CUDA SDK release version (`"cuda": { "version": "13.5.0" }`), unlike `nvcc --version`
+    //    which reports the nvcc component build (`V13.5.37`).
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(p) = std::env::var_os("CUDA_PATH").filter(|v| !v.is_empty()) {
+        roots.push(PathBuf::from(p));
+    }
+    if let Some(root) = find_nvcc_root()
+        && !roots.contains(&root)
+    {
+        roots.push(root);
+    }
+    for root in &roots {
+        if let Ok(text) = std::fs::read_to_string(root.join("version.json")) {
+            let (sdk, nvcc) = parse_cuda_version_json(&text);
+            if found.sdk_version.is_none() {
+                found.sdk_version = sdk;
+            }
+            if found.nvcc_version.is_none() {
+                found.nvcc_version = nvcc;
+            }
+            if found.sdk_version.is_some() {
+                break;
+            }
+        }
+    }
+
+    // 2. Probe `nvcc --version` for the release major.minor and nvcc component build.
     let mut cmd = Command::new("nvcc");
     cmd.arg("--version");
     #[cfg(windows)]
@@ -149,25 +225,29 @@ fn detect_cuda_toolkit_version() -> Option<String> {
         let out = String::from_utf8_lossy(&o.stdout);
         let re = Regex::new(r"release\s+(\d+\.\d+)(?:,\s*V(\d+\.\d+\.\d+))?").expect("cuda regex");
         if let Some(m) = re.captures(&out) {
-            if let Some(full) = m.get(2).map(|x| x.as_str()).filter(|s| !s.is_empty()) {
-                return Some(full.to_string());
+            if found.nvcc_version.is_none() {
+                found.nvcc_version = m.get(2).map(|x| x.as_str()).filter(|s| !s.is_empty()).map(String::from);
             }
-            if let Some(mm) = m.get(1).map(|x| x.as_str()).filter(|s| !s.is_empty()) {
-                return Some(mm.to_string());
+            if found.sdk_version.is_none() {
+                found.sdk_version = m.get(1).map(|x| x.as_str()).filter(|s| !s.is_empty()).map(String::from);
             }
         }
     }
-    // Fallback: inspect CUDA_PATH folder name (e.g. `...\CUDA\v13.5`).
-    if let Some(p) = std::env::var_os("CUDA_PATH").filter(|v| !v.is_empty()) {
+
+    // 3. Fallback: inspect CUDA_PATH folder name (e.g. `...\CUDA\v13.5`).
+    if found.sdk_version.is_none()
+        && let Some(p) = std::env::var_os("CUDA_PATH").filter(|v| !v.is_empty())
+    {
         let pb = PathBuf::from(p);
         if let Some(name) = pb.file_name().and_then(|n| n.to_str())
             && let Some(ver) = name.strip_prefix('v')
             && ver.chars().next().is_some_and(|c| c.is_ascii_digit())
         {
-            return Some(ver.to_string());
+            found.sdk_version = Some(ver.to_string());
         }
     }
-    None
+
+    if found.sdk_version.is_some() || found.nvcc_version.is_some() { Some(found) } else { None }
 }
 
 // ---- NVIDIA driver & CUDA toolkit online lookups --------------------------------------------
@@ -183,6 +263,7 @@ pub struct NvidiaDriver {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CudaRelease {
     pub version: String,
+    pub nvcc_version: Option<String>,
     pub released: Option<String>,
 }
 
@@ -331,16 +412,24 @@ pub fn lookup_newest_cuda_toolkit() -> Result<CudaRelease> {
         .context("contacting NVIDIA CUDA redist index")?
         .error_for_status()?
         .text()?;
-    let (version, file) = parse_newest_cuda_redist_file(&html)
+    let (mut version, file) = parse_newest_cuda_redist_file(&html)
         .ok_or_else(|| anyhow!("no redistrib_<version>.json found in CUDA index"))?;
-    let released = client
+    let mut released = None;
+    let mut nvcc_version = None;
+    if let Some(v) = client
         .get(format!("{CUDA_REDIST_INDEX}{file}"))
         .send()
         .ok()
         .and_then(|r| r.error_for_status().ok())
         .and_then(|r| r.json::<serde_json::Value>().ok())
-        .and_then(|v| v["release_date"].as_str().map(String::from));
-    Ok(CudaRelease { version, released })
+    {
+        if let Some(lbl) = v["release_label"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            version = lbl.to_string();
+        }
+        released = v["release_date"].as_str().map(String::from);
+        nvcc_version = v["cuda_nvcc"]["version"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    }
+    Ok(CudaRelease { version, nvcc_version, released })
 }
 
 fn evaluate_driver(gpu_name: &str, installed: &str, latest: &NvidiaDriver) -> DriverAdvisory {
@@ -369,7 +458,11 @@ fn evaluate_driver(gpu_name: &str, installed: &str, latest: &NvidiaDriver) -> Dr
     }
 }
 
-fn evaluate_cuda(installed: Option<String>, driver_cuda: Option<(u32, u32)>, newest: &CudaRelease) -> CudaAdvisory {
+fn evaluate_cuda(
+    installed: Option<InstalledCuda>,
+    driver_cuda: Option<(u32, u32)>,
+    newest: &CudaRelease,
+) -> CudaAdvisory {
     let date_note = newest.released.as_deref().map(|d| format!(" (released {d})")).unwrap_or_default();
     let driver_str = driver_cuda.map(|(a, b)| format!("{a}.{b}"));
     let driver_note = match driver_cuda {
@@ -385,7 +478,8 @@ fn evaluate_cuda(installed: Option<String>, driver_cuda: Option<(u32, u32)>, new
         }
         None => String::new(),
     };
-    let (status, summary) = match installed.as_deref() {
+    let installed_display = installed.as_ref().and_then(InstalledCuda::display_version);
+    let (status, summary) = match installed.as_ref() {
         None => (
             "not_installed",
             format!(
@@ -393,18 +487,46 @@ fn evaluate_cuda(installed: Option<String>, driver_cuda: Option<(u32, u32)>, new
                 newest.version
             ),
         ),
-        Some(v) => match compare_numeric_versions(v, &newest.version) {
-            Ordering::Less => {
-                ("update_available", format!("CUDA toolkit {v} is behind {}{date_note}.{driver_note}", newest.version))
+        Some(inst) => {
+            // If we have an exact nvcc component version match with NVIDIA's newest redist manifest,
+            // it is definitively up to date (prevents nvcc build `13.5.37` from ever being flagged
+            // as "newer than 13.5.0").
+            let nvcc_matches = match (&inst.nvcc_version, &newest.nvcc_version) {
+                (Some(a), Some(b)) => compare_numeric_versions(a, b) == Ordering::Equal,
+                _ => false,
+            };
+            let cmp = if nvcc_matches {
+                Ordering::Equal
+            } else if let Some(sdk) = inst.sdk_version.as_deref() {
+                compare_numeric_versions(sdk, &newest.version)
+            } else if let (Some(a), Some(b)) = (inst.nvcc_version.as_deref(), newest.nvcc_version.as_deref()) {
+                compare_numeric_versions(a, b)
+            } else if let Some(v) = inst.nvcc_version.as_deref() {
+                // Compare major.minor only when we only have nvcc's build number and no manifest nvcc version.
+                let mm: String = v.split('.').take(2).collect::<Vec<_>>().join(".");
+                let nmm: String = newest.version.split('.').take(2).collect::<Vec<_>>().join(".");
+                compare_numeric_versions(&mm, &nmm)
+            } else {
+                Ordering::Equal
+            };
+            let shown = inst.sdk_version.as_deref().unwrap_or_else(|| {
+                if nvcc_matches { newest.version.as_str() } else { inst.nvcc_version.as_deref().unwrap_or("") }
+            });
+            match cmp {
+                Ordering::Less => (
+                    "update_available",
+                    format!("CUDA toolkit {shown} is behind {}{date_note}.{driver_note}", newest.version),
+                ),
+                Ordering::Equal => ("up_to_date", format!("CUDA toolkit {shown} is up to date{date_note}.")),
+                Ordering::Greater => (
+                    "newer_than_listed",
+                    format!("CUDA toolkit {shown} is newer than NVIDIA's listed {}.", newest.version),
+                ),
             }
-            Ordering::Equal => ("up_to_date", format!("CUDA toolkit {v} is up to date{date_note}.")),
-            Ordering::Greater => {
-                ("newer_than_listed", format!("CUDA toolkit {v} is newer than NVIDIA's listed {}.", newest.version))
-            }
-        },
+        }
     };
     CudaAdvisory {
-        installed_toolkit: installed,
+        installed_toolkit: installed_display,
         driver_cuda: driver_str,
         latest_version: Some(newest.version.clone()),
         released: newest.released.clone(),
@@ -566,7 +688,8 @@ pub fn report(online: bool) -> DoctorReport {
         })
         .collect();
 
-    let installed_toolkit = detect_cuda_toolkit_version();
+    let installed_cuda = detect_cuda_toolkit();
+    let installed_toolkit = installed_cuda.as_ref().and_then(InstalledCuda::display_version);
     let cuda = if !online {
         let summary = match (&installed_toolkit, drv_cuda) {
             (Some(tk), Some((a, b))) => {
@@ -589,7 +712,7 @@ pub fn report(online: bool) -> DoctorReport {
         }
     } else {
         match lookup_newest_cuda_toolkit() {
-            Ok(newest) => evaluate_cuda(installed_toolkit, drv_cuda, &newest),
+            Ok(newest) => evaluate_cuda(installed_cuda, drv_cuda, &newest),
             Err(e) => CudaAdvisory {
                 installed_toolkit,
                 driver_cuda: drv_cuda.map(|(a, b)| format!("{a}.{b}")),
@@ -726,12 +849,47 @@ mod tests {
         assert_eq!(ver, "13.5.0");
         assert_eq!(file, "redistrib_13.5.0.json");
 
-        let newest = CudaRelease { version: "13.6.0".into(), released: Some("2026-12-01".into()) };
-        let old = evaluate_cuda(Some("13.5.0".into()), Some((13, 5)), &newest);
+        // Verify NVIDIA's `version.json` parsing separates SDK version from nvcc component build.
+        let vjson = r#"{"cuda":{"version":"13.5.0"},"cuda_nvcc":{"version":"13.5.37"}}"#;
+        let (sdk, nvcc) = parse_cuda_version_json(vjson);
+        assert_eq!(sdk.as_deref(), Some("13.5.0"));
+        assert_eq!(nvcc.as_deref(), Some("13.5.37"));
+
+        let newest_135 = CudaRelease {
+            version: "13.5.0".into(),
+            nvcc_version: Some("13.5.37".into()),
+            released: Some("2026-11-04".into()),
+        };
+        // Neither version.json (13.5.0 + nvcc 13.5.37) nor nvcc-only (13.5.37) may report "newer than 13.5.0".
+        let exact = evaluate_cuda(
+            Some(InstalledCuda { sdk_version: Some("13.5.0".into()), nvcc_version: Some("13.5.37".into()) }),
+            Some((13, 5)),
+            &newest_135,
+        );
+        assert_eq!(exact.status, "up_to_date");
+        assert!(exact.summary.contains("13.5.0 is up to date"));
+
+        let nvcc_only = evaluate_cuda(
+            Some(InstalledCuda { sdk_version: None, nvcc_version: Some("13.5.37".into()) }),
+            Some((13, 5)),
+            &newest_135,
+        );
+        assert_eq!(nvcc_only.status, "up_to_date");
+
+        let newest = CudaRelease { version: "13.6.0".into(), nvcc_version: None, released: Some("2026-12-01".into()) };
+        let old = evaluate_cuda(
+            Some(InstalledCuda { sdk_version: Some("13.5.0".into()), nvcc_version: Some("13.5.37".into()) }),
+            Some((13, 5)),
+            &newest,
+        );
         assert_eq!(old.status, "update_available");
         assert!(old.summary.contains("CUDA 13.6"));
 
-        let ok = evaluate_cuda(Some("13.6.0".into()), Some((13, 6)), &newest);
+        let ok = evaluate_cuda(
+            Some(InstalledCuda { sdk_version: Some("13.6.0".into()), nvcc_version: None }),
+            Some((13, 6)),
+            &newest,
+        );
         assert_eq!(ok.status, "up_to_date");
 
         let none = evaluate_cuda(None, Some((13, 5)), &newest);

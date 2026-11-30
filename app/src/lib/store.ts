@@ -18,6 +18,7 @@ import {
   type ModelProgress,
   type ModelStatus,
   type Overview,
+  type PreviewImage,
   type RestartSession,
   type Section,
   type ServerCommand,
@@ -204,6 +205,7 @@ export type Job = {
   progress: number;
   results: FileResult[];
   preview: string;
+  previewImages: PreviewImage[];
   cancelling: boolean;
 };
 export const [job, setJob] = createSignal<Job | null>(null);
@@ -268,6 +270,7 @@ export async function startConvert(): Promise<void> {
     progress: 0,
     results: [],
     preview: "",
+    previewImages: [],
     cancelling: false,
   });
   log("info", "convert", `Converting ${path}`);
@@ -280,6 +283,11 @@ export async function startConvert(): Promise<void> {
       force: ro.force,
       describer: describe ? "gemma" : "off",
       llm: s.llm.enabled,
+      llm_reasoning: s.llm.reasoning,
+      llm_headings: s.llm.headings,
+      llm_table_merge: s.llm.table_merge,
+      gemma_reasoning: s.gemma.reasoning,
+      figure_ocr: s.describe.figure_ocr,
       mode: s.convert.mode,
       tables: s.convert.tables,
       keep_headers: s.convert.keep_headers,
@@ -304,8 +312,8 @@ export function clearJob() {
 
 async function loadPreview(md: string) {
   try {
-    const text = await commands.mdPreview(md, 6000);
-    patchJob((j) => ({ ...j, preview: text }));
+    const bundle = await commands.mdPreview(md, 24_000);
+    patchJob((j) => ({ ...j, preview: bundle.text, previewImages: bundle.images }));
   } catch {
     /* the result card shows the file without its first lines */
   }
