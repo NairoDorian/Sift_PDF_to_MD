@@ -24,7 +24,7 @@ const APP = join(ROOT, "app");
 const ICONS = join(APP, "src-tauri", "icons");
 const DOCS = join(ROOT, "docs", "brand");
 /** What tauri.conf.json's bundle.icon lists, plus the 1024 master `tauri icon` names icon.png. */
-const KEEP = new Set(["32x32.png", "64x64.png", "128x128.png", "128x128@2x.png", "icon.png", "icon.ico"]);
+const KEEP = new Set(["32x32.png", "64x64.png", "128x128.png", "128x128@2x.png", "icon.png", "icon.ico", "icon.icns"]);
 
 // ---- 1. app icons ------------------------------------------------------------------------------
 const staging = mkdtempSync(join(tmpdir(), "sift-icon-"));

@@ -167,6 +167,7 @@ pub fn run(
                 }
             });
         }
+        let sequential = rt.cfg.scheduler.models != "together";
         let mut pending: Option<std::thread::ScopedJoinHandle<FileResult>> = None;
         for (i, (pdf, out)) in todo.iter().enumerate() {
             if cancelled() {
@@ -187,7 +188,18 @@ pub fn run(
                     if i + 1 == n {
                         rt.finish_surya();
                     }
-                    pending = Some(s.spawn(move || job.finalize()));
+                    if sequential && n > 1 {
+                        // In sequential folder mode, finish this file (and unload Gemma) before
+                        // preparing the next file so surya and Gemma never share VRAM.
+                        let r = job.finalize();
+                        done(&r);
+                        results.push(r);
+                        if i + 1 < n {
+                            rt.unload_brain();
+                        }
+                    } else {
+                        pending = Some(s.spawn(move || job.finalize()));
+                    }
                 }
                 Err(e) => {
                     let r = FileResult {

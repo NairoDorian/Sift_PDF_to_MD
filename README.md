@@ -23,9 +23,9 @@ Two models do the work, on your GPU, through official llama.cpp builds:
 - **Gemma 4 E4B** describes the images, sets heading levels, joins tables split across pages,
   writes missing formulas and reviews the tables the checks couldn't verify.
 
-> **Status: alpha (1.0.0-alpha.3), Windows only for now.** The core is plain Rust and the window
-> is Tauri, but the engine manager installs Windows CUDA builds of llama.cpp and only Windows is
-> tested. Linux and macOS are planned.
+> **Status: 1.0.0.** Windows x64 is the primary tested platform (NSIS installer). Linux x64
+> (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers are also built and shipped
+> with this release; feedback and platform bug reports are welcome.
 
 ## Why Sift?
 
@@ -43,18 +43,24 @@ Two models do the work, on your GPU, through official llama.cpp builds:
 
 ## Install
 
-1. Download `Sift_<version>_x64-setup.exe` from the
-   [Releases page](https://github.com/NairoDorian/Sift_PDF_to_MD/releases) (its `.sha256` sits
-   next to it) and run it. It installs for your user only, no administrator rights needed.
-2. Open Sift. The Setup page asks where llama.cpp and the models go (about 0.6 GB and 6.2 GB),
-   then installs the newest official llama.cpp CUDA 13.5 build and downloads the three models.
-   Nothing is downloaded before you choose the folders and press the buttons.
-3. Drop a PDF (or a folder of PDFs) on the window and press **Convert**.
+Download the installer for your platform from the
+[Releases page](https://github.com/NairoDorian/Sift_PDF_to_MD/releases) (each installer ships with
+a matching `.sha256` checksum):
 
-The installer also puts `sift.exe`, the command line, next to the window's program (the About
-page shows the folder). You need Windows 10/11 x64 and an NVIDIA GPU whose driver supports CUDA
-13.5 (8 GB is enough). In the released build the layout model runs on the CPU; the GPU layout
-build is in [Build from source](#build-from-source).
+- **Windows (x64):** `Sift_<version>_x64-setup.exe` — installs per user, no administrator rights needed.
+- **Linux (x64):** `Sift_<version>_amd64.deb` or `Sift_<version>_amd64.AppImage`.
+- **macOS (Apple Silicon):** `Sift_<version>_aarch64.dmg`.
+
+1. Run the installer and open Sift.
+2. On first launch, the **Setup** page asks where llama.cpp and the models should be stored (about
+   0.6 GB and 6.2 GB), then installs the latest official llama.cpp build and downloads the three
+   models. Nothing is downloaded until you choose folders and click the buttons.
+3. Drop a PDF (or a folder of PDFs) onto the window and click **Convert**.
+
+Each installer also bundles the `sift` command-line binary (the **About** page shows its location).
+On Windows/Linux, an NVIDIA GPU with 8 GB VRAM (CUDA 13.5 supported) or Vulkan is recommended; on
+Apple Silicon, llama.cpp uses Metal automatically. In the released builds the layout model runs on
+the CPU; the Windows GPU layout build is in [Build from source](#build-from-source).
 
 ## The window
 

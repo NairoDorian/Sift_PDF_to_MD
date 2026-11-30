@@ -128,13 +128,29 @@ pub fn get(id: &str) -> Result<Entry> {
 // downloads: resumable, sha256-checked
 // ---------------------------------------------------------------------------------------
 
-fn http() -> reqwest::blocking::Client {
+fn http_download() -> reqwest::blocking::Client {
     reqwest::blocking::Client::builder()
         .user_agent("sift-models")
         .connect_timeout(std::time::Duration::from_secs(30))
         .timeout(None)
         .build()
         .expect("http client")
+}
+
+fn http_meta() -> reqwest::blocking::Client {
+    reqwest::blocking::Client::builder()
+        .user_agent("sift-models")
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .expect("http client")
+}
+
+/// `<dest>.part` without mangling extensionless filenames (e.g. `LICENSE` -> `LICENSE.part`).
+fn part_path(dest: &Path) -> PathBuf {
+    let mut s = dest.as_os_str().to_os_string();
+    s.push(".part");
+    PathBuf::from(s)
 }
 
 pub fn file_url(repo: &str, revision: &str, file: &str) -> String {
@@ -175,14 +191,18 @@ pub fn download_file(
     if let Some(d) = dest.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let part = dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("")));
-    let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let part = part_path(dest);
+    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     if have == size {
         // complete already (a run stopped while checking it): straight to the size and sha256 check
         return finish_part(&part, dest, file, size, sha256, progress);
     }
+    if have > size {
+        let _ = std::fs::remove_file(&part);
+        have = 0;
+    }
     let url = file_url(repo, revision, file);
-    let mut req = http().get(&url);
+    let mut req = http_download().get(&url);
     if have > 0 && have < size {
         req = req.header("Range", format!("bytes={have}-"));
     }
@@ -266,11 +286,13 @@ pub fn verify(e: &Entry, progress: &dyn Fn(&str, &str, u64, u64)) -> Result<Vec<
     Ok(out)
 }
 
-/// Delete a model's folder (only the files Sift put there and the folder itself).
+/// Delete a model's folder (only the files Sift put there, any `.part` files, and the folder).
 pub fn delete(e: &Entry) -> Result<()> {
     let dir = e.dir()?;
     for f in e.files.iter().chain(e.optional.iter()) {
-        let _ = std::fs::remove_file(dir.join(&f.file));
+        let p = dir.join(&f.file);
+        let _ = std::fs::remove_file(&p);
+        let _ = std::fs::remove_file(part_path(&p));
     }
     let _ = std::fs::remove_file(dir.join("REVISION.txt"));
     let _ = std::fs::remove_dir(dir.join("order"));
@@ -282,7 +304,7 @@ pub fn delete(e: &Entry) -> Result<()> {
 /// change: golden test + scorecard, MASTER_PLAN VD10).
 pub fn upstream_revision(e: &Entry) -> Result<String> {
     let url = format!("https://huggingface.co/api/models/{}", e.repo);
-    let r = http().get(&url).send().with_context(|| url.clone())?;
+    let r = http_meta().get(&url).send().with_context(|| url.clone())?;
     if !r.status().is_success() {
         bail!("{url}: HTTP {}", r.status());
     }

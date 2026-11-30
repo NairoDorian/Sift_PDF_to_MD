@@ -40,16 +40,16 @@ export function Sidebar(): JSX.Element {
                 <span class="count">{`${setupSteps().filter(Boolean).length}/4`}</span>
               </Show>
               <Show when={item.id === "convert" && converting()}>
-                <span class="pip" title="converting" />
+                <span class="pip" title="Conversion in progress" />
               </Show>
               <Show when={item.id === "engine" && updateAvailable()}>
-                <span class="pip" title="a newer llama.cpp build is available" />
+                <span class="pip" title="A newer llama.cpp build is available" />
               </Show>
             </button>
           )}
         </For>
       </nav>
-      <button class="collapse" title={collapsed() ? "Expand the menu" : "Collapse the menu"} onClick={toggleSidebar}>
+      <button class="collapse" title={collapsed() ? "Expand sidebar" : "Collapse sidebar"} onClick={toggleSidebar}>
         <Icon name={collapsed() ? "expand" : "collapse"} size={14} />
         <Show when={!collapsed()}>
           <span>Collapse</span>

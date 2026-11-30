@@ -118,8 +118,10 @@ unsafe impl Sync for Api {}
 static API: OnceLock<std::result::Result<Api, String>> = OnceLock::new();
 static LOCK: Mutex<()> = Mutex::new(());
 
-/// Where pdfium is looked for, in order: `SIFT_PDFIUM`, next to the executable (the installer
-/// puts it there), then `runtime\pdfium\` up to five folders above it (development builds).
+/// Where pdfium is looked for, in order: `SIFT_PDFIUM`, the app's bundled resource folder,
+/// next to the executable (the installer puts it there), bundle resource/lib siblings (macOS
+/// `.app` and Linux `.deb`/`.AppImage`), then `runtime/pdfium/` up to five folders above it
+/// (development builds).
 fn library_candidates() -> Vec<PathBuf> {
     let name = if cfg!(windows) {
         "pdfium.dll"
@@ -132,10 +134,23 @@ fn library_candidates() -> Vec<PathBuf> {
     if let Ok(p) = std::env::var("SIFT_PDFIUM") {
         v.push(PathBuf::from(p));
     }
+    if let Some(res) = crate::paths::resource_dir() {
+        v.push(res.join(name));
+    }
     if let Ok(exe) = std::env::current_exe()
         && let Some(d) = exe.parent()
     {
         v.push(d.join(name));
+        if let Some(parent) = d.parent() {
+            v.push(parent.join("Resources").join(name));
+            v.push(parent.join("lib").join("Sift").join(name));
+            v.push(parent.join("lib").join("sift").join(name));
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            v.push(PathBuf::from("/usr/lib/Sift").join(name));
+            v.push(PathBuf::from("/usr/lib/sift").join(name));
+        }
         // dev builds: target/<profile>/sift.exe -> <repository>/runtime/pdfium/
         for anc in d.ancestors().take(5) {
             v.push(anc.join("runtime").join("pdfium").join(name));

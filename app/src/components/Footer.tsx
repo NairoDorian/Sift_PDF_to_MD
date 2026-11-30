@@ -31,19 +31,19 @@ function Meters(): JSX.Element {
       {(m) => (
         <span class="meters">
           <Show when={m().cpu != null}>
-            <Meter label="CPU" value={m().cpu ?? 0} title={`Processor: ${Math.round(m().cpu ?? 0)} % (all cores)`} />
+            <Meter label="CPU" value={m().cpu ?? 0} title={`Processor: ${Math.round(m().cpu ?? 0)}% (all cores)`} />
           </Show>
           <Show when={share(m().ram_used_mb, m().ram_total_mb) != null}>
             <Meter label="RAM" value={share(m().ram_used_mb, m().ram_total_mb) ?? 0} title={`Memory: ${gb(m().ram_used_mb ?? 0)} of ${gb(m().ram_total_mb ?? 0)}`} />
           </Show>
           <Show when={m().gpu != null}>
-            <Meter label="GPU" value={m().gpu ?? 0} title={`${m().gpu_name ?? "GPU"}: ${Math.round(m().gpu ?? 0)} % busy`} />
+            <Meter label="GPU" value={m().gpu ?? 0} title={`${m().gpu_name ?? "GPU"}: ${Math.round(m().gpu ?? 0)}% busy`} />
           </Show>
           <Show when={share(m().vram_used_mb, m().vram_total_mb) != null}>
             <Meter
               label="VRAM"
               value={share(m().vram_used_mb, m().vram_total_mb) ?? 0}
-              title={`Video memory: ${gb(m().vram_used_mb ?? 0)} of ${gb(m().vram_total_mb ?? 0)} (surya and Gemma load here)`}
+              title={`Video memory: ${gb(m().vram_used_mb ?? 0)} of ${gb(m().vram_total_mb ?? 0)} (Surya and Gemma load here)`}
             />
           </Show>
         </span>
@@ -53,11 +53,11 @@ function Meters(): JSX.Element {
 }
 
 const STAGE_WORD: Record<string, string> = {
-  text: "reading the text layer",
-  layout: "finding the layout",
-  build: "building pages",
-  surya: "surya: tables, formulas, scans",
-  refine: "Gemma: the LLM pass",
+  text: "Reading text layer",
+  layout: "Analyzing layout",
+  build: "Building pages",
+  surya: "Surya: reading tables, formulas, and scans",
+  refine: "Gemma: LLM pass",
   describe: "Gemma: describing images",
 };
 
@@ -66,7 +66,7 @@ export function Footer(): JSX.Element {
     const j = job();
     if (converting() && j) {
       const st = j.stages[j.stage];
-      const what = STAGE_WORD[j.stage] ?? "starting";
+      const what = STAGE_WORD[j.stage] ?? "Starting";
       // the stage first: when the footer is short of room, the file's name is what gets cut
       return `${what}${st ? ` ${st.done}/${st.total}` : ""} · ${Math.round(j.progress * 100)}% · ${fileName(j.file || j.input)}`;
     }
@@ -75,13 +75,13 @@ export function Footer(): JSX.Element {
   };
   return (
     <footer class="status">
-      <span class="row" style={{ gap: "6px" }} title="model servers: each starts with its first job and stops when idle">
+      <span class="row" style={{ gap: "6px" }} title="Model servers: each starts on its first job and stops when idle">
         <ServerDot state={servers().surya} />
-        surya
+        Surya
       </span>
-      <span class="row" style={{ gap: "6px" }}>
+      <span class="row" style={{ gap: "6px" }} title="Model servers: each starts on its first job and stops when idle">
         <ServerDot state={servers().gemma} />
-        gemma
+        Gemma
       </span>
       <span class="sep">|</span>
       <span class="grow">{status()}</span>
@@ -89,7 +89,7 @@ export function Footer(): JSX.Element {
       <Show when={updateAvailable()}>
         <span class="sep">|</span>
         <button class="link" onClick={() => setPage("engine")}>
-          update available
+          Update available
         </button>
       </Show>
       {/* short of room, these go first (styles.css): the version, then the build (both on About

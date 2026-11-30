@@ -9,11 +9,26 @@
 //! - Development overrides for one process: `SIFT_ENGINE_DIR`, `SIFT_MODELS_DIR`.
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use anyhow::{Result, anyhow};
 
 /// The app's identifier (tauri.conf.json): the name of its config folder.
 pub const APP_ID: &str = "com.nairodorian.sift";
+
+/// Bundled resource directory registered by the window at startup (Tauri's `resource_dir`).
+static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Register the app's bundled resource folder so `prompts/`, `catalog/` and pdfium are always
+/// found across Windows NSIS, Linux `.deb`/`.AppImage`, and macOS `.app`/`.dmg` bundles.
+pub fn set_resource_dir(dir: PathBuf) {
+    let _ = RESOURCE_DIR.set(dir);
+}
+
+/// The bundled resource folder if registered by the window.
+pub fn resource_dir() -> Option<&'static PathBuf> {
+    RESOURCE_DIR.get()
+}
 
 fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from))
@@ -29,9 +44,29 @@ pub fn config_dir() -> PathBuf {
     if let Some(d) = portable_dir() {
         return d;
     }
-    match std::env::var_os("APPDATA") {
-        Some(a) => PathBuf::from(a).join(APP_ID),
-        None => exe_dir().unwrap_or_default().join("Data"),
+    #[cfg(windows)]
+    {
+        match std::env::var_os("APPDATA") {
+            Some(a) => PathBuf::from(a).join(APP_ID),
+            None => exe_dir().unwrap_or_default().join("Data"),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        match std::env::var_os("HOME") {
+            Some(h) => PathBuf::from(h).join("Library").join("Application Support").join(APP_ID),
+            None => exe_dir().unwrap_or_default().join("Data"),
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(x) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+            return PathBuf::from(x).join(APP_ID);
+        }
+        match std::env::var_os("HOME") {
+            Some(h) => PathBuf::from(h).join(".config").join(APP_ID),
+            None => exe_dir().unwrap_or_default().join("Data"),
+        }
     }
 }
 
@@ -43,27 +78,33 @@ pub fn settings_file() -> PathBuf {
 }
 
 /// The saved `[folders]` (environment overrides first).
-fn folder(env: &str, pick: impl Fn(&crate::config::Folders) -> String, what: &str, cmd: &str) -> Result<PathBuf> {
+fn folder(
+    env: &str,
+    pick: impl Fn(&crate::config::Folders) -> String,
+    what: &str,
+    page: &str,
+    cmd: &str,
+) -> Result<PathBuf> {
     if let Some(p) = std::env::var_os(env).filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(p));
     }
     let saved = crate::config::Config::load_saved().map(|c| pick(&c.folders)).unwrap_or_default();
     if saved.trim().is_empty() {
         return Err(anyhow!(
-            "No {what} folder set. Choose one in the app (Settings), or run: sift {cmd} folder <path>"
+            "No {what} folder set. Choose one in the app (Setup or {page}), or run: sift {cmd} folder <path>"
         ));
     }
     Ok(PathBuf::from(saved.trim()))
 }
 
-/// The folder holding the llama.cpp builds (`<backend>-<tag>\`, `current.txt`, `previous.txt`).
+/// The folder holding the llama.cpp builds (`<tag>-<backend>\`, `current.txt`, `previous.txt`).
 pub fn engine_dir() -> Result<PathBuf> {
-    folder("SIFT_ENGINE_DIR", |f| f.engine_dir.clone(), "engine", "engine")
+    folder("SIFT_ENGINE_DIR", |f| f.engine_dir.clone(), "engine", "Engine", "engine")
 }
 
 /// The folder holding the models (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`).
 pub fn models_dir() -> Result<PathBuf> {
-    folder("SIFT_MODELS_DIR", |f| f.models_dir.clone(), "models", "models")
+    folder("SIFT_MODELS_DIR", |f| f.models_dir.clone(), "models", "Models", "models")
 }
 
 /// One model's folder inside the models folder.
@@ -71,19 +112,44 @@ pub fn find_model_dir(folder: &str) -> Result<PathBuf> {
     Ok(models_dir()?.join(folder))
 }
 
+/// Candidate base directories for bundled assets (`prompts/`, `catalog/`).
+fn bundle_bases() -> Vec<PathBuf> {
+    let mut bases = Vec::new();
+    if let Some(r) = resource_dir() {
+        bases.push(r.clone());
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(d) = exe.parent()
+    {
+        bases.push(d.to_path_buf());
+        if let Some(parent) = d.parent() {
+            bases.push(parent.join("Resources"));
+            bases.push(parent.join("lib").join("Sift"));
+            bases.push(parent.join("lib").join("sift"));
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            bases.push(PathBuf::from("/usr/lib/Sift"));
+            bases.push(PathBuf::from("/usr/lib/sift"));
+        }
+        for anc in d.ancestors().skip(1).take(5) {
+            bases.push(anc.to_path_buf());
+        }
+    }
+    bases
+}
+
 /// Shipped prompts (surya's prompts word for word, description prompts): `SIFT_PROMPTS_DIR`,
-/// else `prompts/` next to the executable or in an ancestor folder (development: the repository's
-/// `prompts/`).
+/// else `prompts/` in the app's resource folder, next to the executable, or in an ancestor folder
+/// (development: the repository's `prompts/`).
 pub fn prompts_dir() -> PathBuf {
     if let Ok(p) = std::env::var("SIFT_PROMPTS_DIR") {
         return PathBuf::from(p);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        for anc in exe.ancestors().skip(1).take(6) {
-            let p = anc.join("prompts");
-            if p.join("surya-2.5").is_dir() {
-                return p;
-            }
+    for base in bundle_bases() {
+        let p = base.join("prompts");
+        if p.join("surya-2.5").is_dir() {
+            return p;
         }
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../prompts")
@@ -94,12 +160,10 @@ pub fn catalog_dir() -> PathBuf {
     if let Ok(p) = std::env::var("SIFT_CATALOG_DIR") {
         return PathBuf::from(p);
     }
-    if let Ok(exe) = std::env::current_exe() {
-        for anc in exe.ancestors().skip(1).take(6) {
-            let p = anc.join("catalog");
-            if p.join("surya-2.5.toml").is_file() {
-                return p;
-            }
+    for base in bundle_bases() {
+        let p = base.join("catalog");
+        if p.join("surya-2.5.toml").is_file() {
+            return p;
         }
     }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../catalog")

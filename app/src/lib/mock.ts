@@ -110,7 +110,7 @@ const SETTINGS_FILE = "C:\\Users\\you\\AppData\\Roaming\\com.nairodorian.sift\\s
 
 const handlers: MockCommandHandlers = {
   overview: () => ({
-    version: "1.0.0-alpha.3",
+    version: "1.0.0",
     settings_file: SETTINGS_FILE,
     portable: false,
     engine_dir: state.engineDir,
@@ -136,6 +136,7 @@ const handlers: MockCommandHandlers = {
           { name: "b12201-cuda-13.5", dir: "", size_mb: 598, cuda_runtime_mb: 403, active: false, previous: true },
         ]
       : [],
+    platform: "windows",
   }),
   settingsGet: () => structuredClone(state.settings),
   // the page sends back what settingsGet gave it, one key changed
@@ -227,7 +228,7 @@ const handlers: MockCommandHandlers = {
     return true;
   },
   aboutInfo: () => ({
-    version: "1.0.0-alpha.3",
+    version: "1.0.0",
     settings: SETTINGS_FILE,
     exe_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
     gpus: [{ name: "NVIDIA GeForce RTX 4070 Laptop GPU", total_mib: 8188, used_mib: 1210, driver: "591.44" }],
@@ -298,7 +299,7 @@ async function runJob(input: string) {
       file,
       md: `C:\\Docs\\Datasheets\\${stem}\\${stem}.md`,
       images: 16,
-      report: f === 0 ? `C:\\Docs\\Datasheets\\${stem}\\${stem}.report.md` : null,
+      report: f === 0 ? `C:\\Docs\\Datasheets\\${stem}\\${stem}.sift-report.txt` : null,
       seconds: 74.6 + f * 12,
       stats: { pages: 23, tables: 11, equations: 2, figures: 16, described: 16, table_values_corrected: 3, table_values_unresolved: 0 },
     });

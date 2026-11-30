@@ -9,13 +9,13 @@ import { engine, openUrl } from "../lib/store";
 const REPO = "https://github.com/NairoDorian/Sift_PDF_to_MD";
 
 const CREDITS: [string, string, string][] = [
-  ["surya 2.5 and its layout model", "Datalab", "code ported under Apache-2.0; weights under Datalab's modified OpenRAIL-M"],
+  ["Surya 2.5 and its layout model", "Datalab", "Code ported under Apache-2.0; weights under Datalab's modified OpenRAIL-M"],
   ["Gemma 4 E4B", "Google (Unsloth's QAT GGUF)", "Gemma terms of use"],
-  ["llama.cpp", "ggml-org", "MIT; official release builds, downloaded, never bundled"],
+  ["llama.cpp", "ggml-org", "MIT; official release builds, downloaded on request and never bundled"],
   ["marker, pdftext, RF-DETR", "Datalab, Roboflow", "Apache-2.0 (rules and code ported to Rust)"],
-  ["pdfium", "The PDFium Authors; built by pdfium-binaries (Benoit Blanchon)", "BSD-3-Clause and MIT; its third-party parts keep their own licenses"],
-  ["ZER0 / Handy", "CJ Pais", "MIT (the app's structure, the Job Object, the llama.cpp manager)"],
-  ["Pillow's LANCZOS resampling", "Secret Labs AB, F. Lundh, J. A. Clark", "MIT-CMU"],
+  ["PDFium", "The PDFium Authors; built by pdfium-binaries (Benoit Blanchon)", "BSD-3-Clause and MIT; third-party components keep their own licenses"],
+  ["ZER0 / Handy", "CJ Pais", "MIT (app shell, Job Object pattern, and llama.cpp engine manager)"],
+  ["Pillow LANCZOS resampling", "Secret Labs AB, F. Lundh, J. A. Clark", "MIT-CMU"],
 ];
 
 export default function About(): JSX.Element {
@@ -43,7 +43,7 @@ export default function About(): JSX.Element {
 
       <div class="box">
         <div class="stats">
-          <For each={info()?.gpus ?? []} fallback={<div><div class="stat-label">GPU</div><div class="stat-value">none found</div></div>}>
+          <For each={info()?.gpus ?? []} fallback={<div><div class="stat-label">GPU</div><div class="stat-value">None detected</div></div>}>
             {(g) => (
               <div>
                 <div class="stat-label">GPU</div>
@@ -58,7 +58,7 @@ export default function About(): JSX.Element {
           </For>
           <div>
             <div class="stat-label">CUDA (driver)</div>
-            <div class="stat-value">{info()?.driver_cuda ?? "none"}</div>
+            <div class="stat-value">{info()?.driver_cuda ?? "None"}</div>
           </div>
           <div>
             <div class="stat-label">CPU threads</div>
@@ -66,22 +66,22 @@ export default function About(): JSX.Element {
           </div>
           <div>
             <div class="stat-label">llama.cpp</div>
-            <div class="stat-value">{engine()?.active ?? "not installed"}</div>
+            <div class="stat-value">{engine()?.active ?? "Not installed"}</div>
           </div>
         </div>
       </div>
 
-      <Group title="Command line" aside={<Show when={info()?.exe_dir}><span class="small muted">sift.exe is in <span class="path">{info()?.exe_dir}</span></span></Show>}>
+      <Group title="Command line" aside={<Show when={info()?.exe_dir}><span class="small muted">CLI location: <span class="path">{info()?.exe_dir}</span></span></Show>}>
         <pre class="kbd-block">
           {`sift convert file.pdf -o out       the same converter, without the window
 sift convert folder -o out -r      a folder, its subfolders mirrored
-sift engine check | update         llama.cpp builds
-sift models status                 the three models
-sift config show                   the settings this window writes`}
+sift engine check | update         manage official llama.cpp builds
+sift models status                 check the three pinned models
+sift config show                   show the settings shared with this window`}
         </pre>
       </Group>
 
-      <Group title="Credits and licenses" aside={<span class="small muted">Sift itself: Apache-2.0</span>}>
+      <Group title="Credits and licenses" aside={<span class="small muted">Licensed under Apache-2.0</span>}>
         <For each={CREDITS}>
           {([what, who, terms]) => (
             <Setting compact title={what} desc={`${who} · ${terms}`} />

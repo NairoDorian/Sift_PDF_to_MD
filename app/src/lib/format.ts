@@ -21,12 +21,17 @@ export function fileName(p: string): string {
 
 export function dirName(p: string): string {
   const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/"));
-  return i > 0 ? p.slice(0, i) : "";
+  if (i < 0) return "";
+  if (i === 0) return p.slice(0, 1);
+  // Keep Windows drive root trailing separator (e.g. "C:\foo.pdf" -> "C:\")
+  if (i === 2 && /^[A-Za-z]:/.test(p)) return p.slice(0, 3);
+  return p.slice(0, i);
 }
 
-/** `dir\name`, without doubling the separator when `dir` already ends with one (`S:\`). */
+/** Join `dir` and `name` using the directory's path separator without doubling it. */
 export function joinPath(dir: string, name: string): string {
-  return `${dir.replace(/[\\/]+$/, "")}\\${name}`;
+  const sep = dir.includes("/") && !dir.includes("\\") ? "/" : "\\";
+  return `${dir.replace(/[\\/]+$/, "")}${sep}${name}`;
 }
 
 export function stem(p: string): string {

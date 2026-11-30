@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/3",
+  "build": {
+    "beforeBuildCommand": "bun run build && cargo build --release -p sift-cli"
+  },
+  "bundle": {
+    "targets": ["dmg", "app"],
+    "resources": {
+      "../../target/release/sift": "sift",
+      "../../runtime/pdfium/libpdfium.dylib": "libpdfium.dylib",
+      "../../runtime/pdfium/LICENSE": "licenses/pdfium/LICENSE",
+      "../../runtime/pdfium/licenses/": "licenses/pdfium/",
+      "../../prompts/": "prompts/",
+      "../../catalog/": "catalog/",
+      "../../LICENSE": "LICENSE.txt",
+      "../../NOTICE": "NOTICE.txt"
+    }
+  }
+}

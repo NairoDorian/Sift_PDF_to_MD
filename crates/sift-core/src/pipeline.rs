@@ -94,6 +94,21 @@ impl Runtime {
         let llm_wanted = cfg.llm.enabled;
         let need_brain = opts.describer == "gemma" || (llm_wanted && opts.describer == "off");
         let live = !store.replay_only;
+        // Validate bundled prompts up front so a broken install returns a clear error instead of
+        // panicking later on a worker thread.
+        let pdir = crate::paths::prompts_dir();
+        if opts.use_surya && !pdir.join("surya-2.5").join("block.txt").is_file() {
+            return Err(anyhow!(
+                "Surya prompt files not found in {}. Reinstall Sift or set SIFT_PROMPTS_DIR.",
+                pdir.display()
+            ));
+        }
+        if need_brain && !pdir.join("describe").join("_rules.txt").is_file() {
+            return Err(anyhow!(
+                "Description prompt files not found in {}. Reinstall Sift or set SIFT_PROMPTS_DIR.",
+                pdir.display()
+            ));
+        }
         let mut engine = String::new();
         let mut build: Option<PathBuf> = None;
         if live && (opts.use_surya || need_brain) {
@@ -213,6 +228,16 @@ impl Runtime {
     pub fn finish_surya(&self) {
         if let Some(s) = &self.surya {
             s.finish();
+        }
+    }
+    pub fn unload_surya(&self) {
+        if let Some(srv) = self.surya.as_ref().and_then(|s| s.server.as_ref()) {
+            srv.unload();
+        }
+    }
+    pub fn unload_brain(&self) {
+        if let Some(srv) = self.brain.as_ref().and_then(|s| s.server.as_ref()) {
+            srv.unload();
         }
     }
     pub fn finish(&self) {
@@ -1376,15 +1401,27 @@ impl<'a> FileJob<'a> {
     }
 
     fn run_brain(&mut self) {
+        if self.rt.cancelled() {
+            return;
+        }
         let store = self.rt.store.clone();
         let think = self.rt.cfg.llm.reasoning;
         let slots = self.rt.cfg.gemma.parallel.max(1);
         let server: Option<Arc<LlamaServer>> =
             self.rt.brain.as_ref().and_then(|s| s.server.clone()).filter(|_| !store.replay_only);
+        // Sequential mode (VD12): guarantee surya has exited and freed VRAM before Gemma loads.
+        if server.is_some() && self.rt.cfg.scheduler.models != "together" {
+            self.rt.unload_surya();
+        }
+        let cancel = self.rt.cancel.as_deref();
         // the server is started once, by the first request that needs it (D23)
         let ready = std::sync::OnceLock::<Option<Arc<LlamaServer>>>::new();
-        let live =
-            || ready.get_or_init(|| server.as_ref().and_then(|s| s.wait_ready(None).ok().map(|_| s.clone()))).clone();
+        let live = || {
+            if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+                return None;
+            }
+            ready.get_or_init(|| server.as_ref().and_then(|s| s.wait_ready(cancel).ok().map(|_| s.clone()))).clone()
+        };
 
         // table reviews and equations (V0 _queue_refine), on Gemma's slots
         struct RJob {
@@ -1426,6 +1463,9 @@ impl<'a> FileJob<'a> {
             stage("refine", 0, n_jobs);
         }
         let done: Vec<(RJob, Option<String>)> = par_map(jobs, slots, |mut j| {
+            if rt.cancelled() {
+                return (j, None);
+            }
             let srv = live();
             let ctx = passes::Ctx { server: srv.as_deref(), store: &store, think, slots };
             let line = if j.review {
@@ -1435,9 +1475,14 @@ impl<'a> FileJob<'a> {
                 passes::equation(&ctx, &mut j.block);
                 None
             };
-            stage("refine", refined.fetch_add(1, Ordering::Relaxed) + 1, n_jobs);
+            if !rt.cancelled() {
+                stage("refine", refined.fetch_add(1, Ordering::Relaxed) + 1, n_jobs);
+            }
             (j, line)
         });
+        if self.rt.cancelled() {
+            return;
+        }
         let mut fixed = 0;
         for (mut j, line) in done {
             if let Some(line) = line {
@@ -1482,10 +1527,19 @@ impl<'a> FileJob<'a> {
             stage("describe", 0, n_figs);
         }
         let results: Vec<(usize, Result<Completion, String>)> = par_map(idx, slots, |i| {
+            if rt.cancelled() {
+                return (i, Err("cancelled".to_string()));
+            }
             let r = describe_one(i);
-            stage("describe", figs_done.fetch_add(1, Ordering::Relaxed) + 1, n_figs);
+            if !rt.cancelled() {
+                stage("describe", figs_done.fetch_add(1, Ordering::Relaxed) + 1, n_figs);
+            }
             (i, r)
         });
+        if self.rt.cancelled() {
+            self.figs = figs;
+            return;
+        }
         let mut described = 0;
         let mut cached = 0;
         for (i, r) in results {
@@ -1570,6 +1624,7 @@ impl<'a> FileJob<'a> {
     }
 
     fn assemble_and_write(&mut self) -> Result<(PathBuf, usize, Option<PathBuf>)> {
+        self.rt.check_cancel()?;
         let keep_headers = self.rt.cfg.convert.keep_headers;
         let dropped = if !keep_headers { cleanup::drop_repeated_margins(&mut self.pages) } else { 0 };
         let mut blocks: Vec<Block> = self.pages.iter_mut().flat_map(|p| std::mem::take(&mut p.blocks)).collect();
@@ -1591,14 +1646,16 @@ impl<'a> FileJob<'a> {
             self.rt.trace(json!({"event": "headings", "file": self.stem, "stage": "font sizes",
                 "headings": heads.iter().map(|h| json!([h.page + 1, (h.size * 10.0).round() / 10.0, h.level, h.text.chars().take(80).collect::<String>()])).collect::<Vec<_>>()}));
             if !heads.is_empty() && self.rt.llm_on("headings") {
+                self.rt.check_cancel()?;
                 let store = self.rt.store.clone();
+                let cancel = self.rt.cancel.as_deref();
                 let server = self
                     .rt
                     .brain
                     .as_ref()
                     .and_then(|s| s.server.clone())
                     .filter(|_| !store.replay_only)
-                    .and_then(|s| s.wait_ready(None).ok().map(|_| s));
+                    .and_then(|s| s.wait_ready(cancel).ok().map(|_| s));
                 let ctx = passes::Ctx {
                     server: server.as_deref(),
                     store: &store,
@@ -1615,15 +1672,17 @@ impl<'a> FileJob<'a> {
         }
         blocks = cleanup::merge_split_tables(blocks);
         if self.rt.llm_on("table_merge") {
+            self.rt.check_cancel()?;
             let before = blocks.len();
             let store = self.rt.store.clone();
+            let cancel = self.rt.cancel.as_deref();
             let server = self
                 .rt
                 .brain
                 .as_ref()
                 .and_then(|s| s.server.clone())
                 .filter(|_| !store.replay_only)
-                .and_then(|s| s.wait_ready(None).ok().map(|_| s));
+                .and_then(|s| s.wait_ready(cancel).ok().map(|_| s));
             let ctx = passes::Ctx {
                 server: server.as_deref(),
                 store: &store,

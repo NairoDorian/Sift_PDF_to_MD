@@ -261,7 +261,7 @@ export async function startConvert(): Promise<void> {
 export async function cancelConvert(): Promise<void> {
   if (await commands.cancelConvert()) {
     patchJob((j) => ({ ...j, cancelling: true }));
-    log("warn", "convert", "Cancelling: queued work stops, then the model servers.");
+    log("warn", "convert", "Cancelling: stopping queued work, then shutting down model servers.");
   }
 }
 
@@ -283,7 +283,11 @@ function onSiftEvent(d: SiftEvent) {
     case "job_start":
       patchJob((j) => ({ ...j, files: d.files ?? j.files, skipped: d.skipped ?? 0 }));
       if (d.output) setLastOutput(d.output);
-      log("info", "job", `${d.files ?? 0} PDF(s) to convert${d.skipped ? `, ${d.skipped} up to date` : ""} -> ${d.output ?? ""}${d.engine ? ` (llama.cpp ${d.engine})` : ""}`);
+      log(
+        "info",
+        "job",
+        `${d.files ?? 0} PDF(s) to convert${d.skipped ? `, ${d.skipped} already up to date` : ""} -> ${d.output ?? ""}${d.engine ? ` (llama.cpp ${d.engine})` : ""}`,
+      );
       break;
     case "file_start":
       patchJob((j) => ({ ...j, fileIndex: d.index ?? 0, files: d.total ?? j.files, file: d.file ?? "", pages: d.pages ?? 0, stages: {}, stage: "" }));
@@ -312,14 +316,14 @@ function onSiftEvent(d: SiftEvent) {
       break;
     }
     case "file_error": {
-      const error = d.cancelled ? "Cancelled: not written" : (d.error ?? "failed");
+      const error = d.cancelled ? "Cancelled (nothing written)" : (d.error ?? "Failed");
       patchJob((j) => ({ ...j, results: [...j.results, { file: d.file ?? "", md: null, report: null, images: 0, seconds: 0, stats: {}, error, cancelled: !!d.cancelled }] }));
-      if (d.cancelled) log("warn", "cancelled", `${fileName(d.file ?? "")}: nothing written; an earlier Markdown of it is unchanged`);
+      if (d.cancelled) log("warn", "cancelled", `${fileName(d.file ?? "")}: nothing written; any earlier Markdown was left untouched`);
       else log("error", "failed", `${fileName(d.file ?? "")}: ${d.error ?? ""}`);
       break;
     }
     case "job_done":
-      log("info", "job", `finished: ${d.ok ?? 0} converted, ${d.failed ?? 0} failed, ${d.skipped ?? 0} up to date (${(d.seconds ?? 0).toFixed(1)} s)`);
+      log("info", "job", `Finished: ${d.ok ?? 0} converted, ${d.failed ?? 0} failed, ${d.skipped ?? 0} up to date (${(d.seconds ?? 0).toFixed(1)} s)`);
       break;
     case "warning":
       log("warn", "warning", d.message ?? "");
@@ -336,12 +340,12 @@ function onSiftDone(e: ConvertDone) {
   patchJob((j) => ({
     ...j,
     state: e.cancelled ? "cancelled" : e.ok ? "done" : "failed",
-    error: e.error ?? (e.ok || e.cancelled ? null : j.results.find((r) => r.error)?.error ?? "a file failed (see the log)"),
+    error: e.error ?? (e.ok || e.cancelled ? null : j.results.find((r) => r.error)?.error ?? "A file failed (check Logs for details)."),
     ended: Date.now(),
     progress: e.ok ? 1 : j.progress,
     cancelling: false,
   }));
-  log(e.cancelled ? "warn" : e.ok ? "ok" : "error", "convert", e.cancelled ? "Cancelled." : e.ok ? "Finished." : `Stopped: ${e.error ?? "a file failed"}`);
+  log(e.cancelled ? "warn" : e.ok ? "ok" : "error", "convert", e.cancelled ? "Cancelled." : e.ok ? "Finished." : `Stopped: ${e.error ?? "A file failed."}`);
 }
 
 // ---- the engine (llama.cpp) ---------------------------------------------------------------------
@@ -394,34 +398,55 @@ export async function engineAction(action: EngineAction, build?: string) {
 // ---- the models ---------------------------------------------------------------------------------
 
 export const [modelProgress, setModelProgress] = createSignal<Record<string, ModelProgress>>({});
+export const [downloadingModels, setDownloadingModels] = createSignal<Record<string, boolean>>({});
+export const [verifyingModel, setVerifyingModel] = createSignal<Record<string, boolean>>({});
 export const [modelNote, setModelNote] = createSignal<Record<string, { text: string; level: Level }>>({});
+export const anyModelDownloading = () =>
+  Object.values(downloadingModels()).some(Boolean) || Object.keys(modelProgress()).length > 0;
 const note = (id: string, text: string, level: Level = "info") => setModelNote((n) => ({ ...n, [id]: { text, level } }));
 
 export async function downloadModel(id: string) {
   const ids = id === "all" ? models().filter((m) => !m.installed).map((m) => m.id) : [id];
-  for (const m of ids) note(m, "waiting for the download to start");
+  if (ids.length === 0) return;
+  setDownloadingModels((d) => {
+    const next = { ...d };
+    for (const m of ids) next[m] = true;
+    return next;
+  });
+  for (const m of ids) note(m, "Waiting to start...");
   try {
     await commands.modelDownload(id);
   } catch (err) {
+    setDownloadingModels((d) => {
+      const next = { ...d };
+      for (const m of ids) delete next[m];
+      return next;
+    });
     for (const m of ids) note(m, String(err), "error");
   }
 }
 
 export async function verifyModel(id: string) {
-  note(id, "checking every file's sha256...");
+  setVerifyingModel((v) => ({ ...v, [id]: true }));
+  note(id, "Verifying SHA-256 checksums...");
   try {
     const r = await commands.modelVerify(id);
     const bad = r.filter((x) => !x.ok).map((x) => x.file);
-    note(id, bad.length ? `missing or damaged: ${bad.join(", ")}` : "every file verified (sha256)", bad.length ? "error" : "ok");
+    note(id, bad.length ? `Missing or corrupted: ${bad.join(", ")}` : "All files verified (SHA-256)", bad.length ? "error" : "ok");
   } catch (err) {
     note(id, String(err), "error");
+  } finally {
+    setVerifyingModel((v) => {
+      const { [id]: _gone, ...rest } = v;
+      return rest;
+    });
   }
 }
 
 export async function deleteModel(id: string) {
   try {
     await commands.modelDelete(id);
-    note(id, "deleted");
+    note(id, "Deleted");
   } catch (err) {
     note(id, String(err), "error");
   }
@@ -438,12 +463,16 @@ export async function checkRevisions() {
       Object.fromEntries(
         r.map((x) => [
           x.id,
-          x.upstream == null ? "could not check" : x.upstream === x.pinned ? "the pinned revision is the newest" : `newer upstream: ${x.upstream.slice(0, 8)} (adopting it needs the golden test)`,
+          x.upstream == null
+            ? "Could not check upstream revision"
+            : x.upstream === x.pinned
+              ? "Up to date with upstream"
+              : `Newer upstream revision: ${x.upstream.slice(0, 8)} (requires testing before adopting)`,
         ]),
       ),
     );
   } catch (err) {
-    log("error", "models", `revision check: ${err}`);
+    log("error", "models", `Revision check failed: ${err}`);
   }
   setCheckingRevisions(false);
 }
@@ -526,7 +555,7 @@ export const toggleSidebar = () => setSidebarCollapsed(!collapsed());
 function onEngineDone(e: EngineDone) {
   setEngineBusy(false);
   setDownload(null);
-  engineLine(e.ok ? (e.message ?? "The engine is ready.") : `Engine not changed: ${e.error}`);
+  engineLine(e.ok ? (e.message ?? "Engine is ready.") : `Engine unchanged: ${e.error}`);
   void refresh();
 }
 
@@ -535,8 +564,12 @@ function onModelDone(e: ModelDone) {
     const { [e.id]: _gone, ...rest } = m;
     return rest;
   });
-  note(e.id, e.ok ? "downloaded and verified" : `download failed: ${e.error}`, e.ok ? "ok" : "error");
-  log(e.ok ? "ok" : "error", "models", `${e.id}: ${e.ok ? "ready" : e.error}`);
+  setDownloadingModels((d) => {
+    const { [e.id]: _gone, ...rest } = d;
+    return rest;
+  });
+  note(e.id, e.ok ? "Downloaded and verified" : `Download failed: ${e.error}`, e.ok ? "ok" : "error");
+  log(e.ok ? "ok" : "error", "models", `${e.id}: ${e.ok ? "Ready" : e.error}`);
   void refresh();
 }
 
@@ -569,7 +602,12 @@ export async function start(): Promise<void> {
   }
 
   void refresh().then(() => {
+    const o = overview();
     if (!ready()) setPage("setup");
+    // Opt-in startup update check runs after listeners are mounted so the result is never lost.
+    if (o?.check_at_startup && o.engine_dir && !check() && !checking()) {
+      void checkEngine();
+    }
   });
   if (import.meta.env.DEV && !inTauri) {
     void import("./mock").then((m) => m.runDemo({ chooseInput, startConvert, setPage, setSidebarCollapsed }));

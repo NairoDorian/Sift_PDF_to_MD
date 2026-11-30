@@ -88,6 +88,8 @@ pub struct EngineStatus {
     pub include_cudart: String,
     pub check_at_startup: bool,
     pub builds: Vec<engine::Installed>,
+    /// `"windows"`, `"macos"`, or `"linux"`
+    pub platform: String,
 }
 
 /// What the Convert page shows about its input, before converting.

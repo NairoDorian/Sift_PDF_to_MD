@@ -120,16 +120,49 @@ impl LlamaServer {
         writeln!(log, "{}\n", cl.join(" "))?;
         let mut cmd = Command::new(&cl[0]);
         cmd.args(&cl[1..]).current_dir(&self.build_dir).stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        let mut dirs: Vec<PathBuf> = self.path_dirs.clone();
-        dirs.extend(std::env::split_paths(&path));
-        cmd.env("PATH", std::env::join_paths(dirs)?);
         #[cfg(windows)]
         {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let mut dirs: Vec<PathBuf> = self.path_dirs.clone();
+            dirs.extend(std::env::split_paths(&path));
+            cmd.env("PATH", std::env::join_paths(dirs)?);
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
             cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let cur = std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default();
+            let mut dirs: Vec<PathBuf> = self.path_dirs.clone();
+            dirs.extend(std::env::split_paths(&cur));
+            cmd.env("LD_LIBRARY_PATH", std::env::join_paths(dirs)?);
+            use std::os::unix::process::CommandExt;
+            // Tie the child's lifetime to this process on Linux, matching Windows' Job Object.
+            unsafe extern "C" {
+                fn prctl(
+                    option: std::ffi::c_int,
+                    arg2: usize,
+                    arg3: usize,
+                    arg4: usize,
+                    arg5: usize,
+                ) -> std::ffi::c_int;
+            }
+            const PR_SET_PDEATHSIG: std::ffi::c_int = 1;
+            const SIGKILL: usize = 9;
+            unsafe {
+                cmd.pre_exec(|| {
+                    prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0);
+                    Ok(())
+                });
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let cur = std::env::var_os("DYLD_LIBRARY_PATH").unwrap_or_default();
+            let mut dirs: Vec<PathBuf> = self.path_dirs.clone();
+            dirs.extend(std::env::split_paths(&cur));
+            cmd.env("DYLD_LIBRARY_PATH", std::env::join_paths(dirs)?);
         }
         let child = cmd.spawn()?;
         jobobject::register(&child);
@@ -207,30 +240,49 @@ impl LlamaServer {
         bail!("{}: not ready after {:?}", self.name, self.startup_timeout)
     }
 
-    /// Stop now. Callers stop a server only after its last answer (Cancel: after the queue is
-    /// dropped), so nothing is waited for: a 50 ms look for an exit, then kill.
+    fn terminate_child(&self, mut c: Child) {
+        if let Ok(None) = c.try_wait() {
+            let t0 = Instant::now();
+            // llama-server has no graceful stop over HTTP; a short wait for in-flight
+            // replies (there are none: callers stop after the last answer), then kill.
+            while t0.elapsed() < Duration::from_millis(50) {
+                if let Ok(Some(_)) = c.try_wait() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        (self.on_state)(&self.name, "stopped", None);
+    }
+
+    /// Stop now and free VRAM, while allowing a subsequent start (used between files in sequential
+    /// folder mode so surya and Gemma never share VRAM).
+    pub fn unload(&self) {
+        let child = {
+            let mut g = self.inner.lock().unwrap();
+            g.ready = false;
+            g.started = None;
+            g.child.take()
+        };
+        if let Some(c) = child {
+            self.terminate_child(c);
+        }
+    }
+
+    /// Stop permanently. Callers stop a server only after its last answer (Cancel: after the queue
+    /// is dropped), so nothing is waited for: a 50 ms look for an exit, then kill.
     pub fn stop(&self) {
         let child = {
             let mut g = self.inner.lock().unwrap();
             g.stopped = true;
             g.ready = false;
+            g.started = None;
             g.child.take()
         };
-        if let Some(mut c) = child {
-            if let Ok(None) = c.try_wait() {
-                let t0 = Instant::now();
-                // llama-server has no graceful stop over HTTP; a short wait for in-flight
-                // replies (there are none: callers stop after the last answer), then kill.
-                while t0.elapsed() < Duration::from_millis(50) {
-                    if let Ok(Some(_)) = c.try_wait() {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                let _ = c.kill();
-                let _ = c.wait();
-            }
-            (self.on_state)(&self.name, "stopped", None);
+        if let Some(c) = child {
+            self.terminate_child(c);
         }
     }
 

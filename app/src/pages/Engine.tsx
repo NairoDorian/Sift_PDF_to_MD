@@ -3,11 +3,13 @@ import { createEffect, createSignal, For, Show } from "solid-js";
 import { Icon } from "../components/Icon";
 import { Callout, ConfirmButton, FolderSetting, Group, PageHead, Progress, ServerDot, Setting, Toggle } from "../components/ui";
 import type { ServerCommand } from "../lib/api";
-import { mb } from "../lib/format";
+import { mb, plural } from "../lib/format";
 import {
+  anyModelDownloading,
   check,
   checkEngine,
   checking,
+  converting,
   download,
   engine,
   engineAction,
@@ -27,14 +29,14 @@ import {
    release list is read when the user presses Check (or at start-up, when that is turned on);
    nothing downloads before Install or Update. */
 
-const SERVER_INFO: [string, string][] = [
-  ["surya", "surya 2.5: starts with the first table, formula or scanned page"],
-  ["gemma", "Gemma 4 E4B: starts with the first description or LLM-pass request"],
+const SERVER_INFO: [string, string, string][] = [
+  ["surya", "Surya", "Surya 2.5 — starts on the first table, formula, or scanned page"],
+  ["gemma", "Gemma", "Gemma 4 E4B — starts on the first image description or LLM pass"],
 ];
 
 /** One model server: its state, and on demand the command Sift starts it with (read-only) and the
  * end of its log (refreshed every 2 s while it runs and the panel is open). */
-function ServerRow(props: { id: string; desc: string; command?: ServerCommand; commandError: string }): JSX.Element {
+function ServerRow(props: { id: string; label: string; desc: string; command?: ServerCommand; commandError: string }): JSX.Element {
   const [open, setOpen] = createSignal<"" | "command" | "log">("");
   const [log, setLog] = createSignal<{ file: string | null; lines: string[] } | null>(null);
   const [copied, setCopied] = createSignal(false);
@@ -62,9 +64,13 @@ function ServerRow(props: { id: string; desc: string; command?: ServerCommand; c
       .map((a, i, all) => (i === all.length - 1 && a === "0" ? "<free port>" : /\s/.test(a) ? `"${a}"` : a))
       .join(" ");
   const copy = async () => {
-    await navigator.clipboard.writeText(commandText());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(commandText());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore clipboard denial */
+    }
   };
   const toggle = (p: "command" | "log") => setOpen(open() === p ? "" : p);
   // a log reads from the bottom: keep its newest lines in view after each refresh
@@ -81,7 +87,7 @@ function ServerRow(props: { id: string; desc: string; command?: ServerCommand; c
         title={
           <span class="row" style={{ gap: "8px" }}>
             <ServerDot state={state()} />
-            {props.id}
+            {props.label}
           </span>
         }
         desc={props.desc}
@@ -96,10 +102,10 @@ function ServerRow(props: { id: string; desc: string; command?: ServerCommand; c
       </Setting>
       <Show when={open() === "command"}>
         <div class="server-panel">
-          <Show when={props.command} fallback={<p class="small muted">Not available: {props.commandError || "the engine or the models are not installed"}.</p>}>
+          <Show when={props.command} fallback={<p class="small muted">Unavailable: {props.commandError || "install the engine and models first"}.</p>}>
             <pre class="console">{commandText()}</pre>
             <div class="row">
-              <span class="small muted">How Sift starts it, with the settings and the build in use; read-only.</span>
+              <span class="small muted">Exact launch command for the active build and settings (read-only).</span>
               <span class="spacer" />
               <button class="btn sm" onClick={() => void copy()}>
                 <Icon name={copied() ? "check" : "copy"} size={13} /> {copied() ? "Copied" : "Copy"}
@@ -118,7 +124,7 @@ function ServerRow(props: { id: string; desc: string; command?: ServerCommand; c
               <span class="path ellipsis" style={{ flex: "1" }} title={log()?.file ?? ""}>
                 {log()?.file}
               </span>
-              <button class="btn sm ghost icon" title="Open the log" onClick={() => openPath(log()?.file ?? "")}>
+              <button class="btn sm ghost icon" title="Open log file" onClick={() => openPath(log()?.file ?? "")}>
                 <Icon name="external" size={13} />
               </button>
             </div>
@@ -131,21 +137,26 @@ function ServerRow(props: { id: string; desc: string; command?: ServerCommand; c
 
 export default function Engine(): JSX.Element {
   const e = () => engine();
+  const isMac = () => e()?.platform === "macos";
+  const busy = () => engineBusy() || converting() || anyModelDownloading();
   const backends = () => {
-    const b = ["cuda-13.5", "vulkan", "cpu", "auto"];
+    const b = isMac() ? ["metal", "auto"] : ["cuda-13.5", "vulkan", "cpu", "auto"];
     const newer = check()?.newer_cuda;
     const cur = e()?.backend;
     return [...new Set([...(newer ? [newer] : []), ...b, ...(cur ? [cur] : [])])];
   };
   return (
     <div class="page">
-      <PageHead title="Engine" desc="Official llama.cpp builds from ggml-org, never a patched one. Sift reads GitHub's release list only when you press Check (or at start-up if you turn that on); nothing downloads before you press Install or Update." />
+      <PageHead
+        title="Engine"
+        desc="Official ggml-org/llama.cpp builds only. Sift checks GitHub only when you click Check now (or at startup if enabled), and never downloads automatically."
+      />
 
       <div class="box">
         <div class="stats">
           <div>
             <div class="stat-label">Active build</div>
-            <div class="stat-value">{e()?.active ?? "none"}</div>
+            <div class="stat-value">{e()?.active ?? "None"}</div>
           </div>
           <div>
             <div class="stat-label">Version</div>
@@ -181,27 +192,27 @@ export default function Engine(): JSX.Element {
         }
       >
         <Setting
-          title="Newest official build"
+          title="Latest official build"
           desc={
-            <Show when={check()} fallback={checking() ? "Reading the release list..." : "Not checked yet."}>
+            <Show when={check()} fallback={checking() ? "Checking GitHub releases..." : "Not checked yet."}>
               {(c) => (
                 <span>
                   <span class="mono">{c().newest}</span> · {c().published} · {mb(c().size)} ·{" "}
-                  <span class={c().update_available ? "accent-text" : "ok-text"}>{c().update_available ? "update available" : "up to date"}</span>
+                  <span class={c().update_available ? "accent-text" : "ok-text"}>{c().update_available ? "Update available" : "Up to date"}</span>
                 </span>
               )}
             </Show>
           }
         >
           <Show when={!e()?.active || check()?.update_available}>
-            <button class="btn primary" disabled={engineBusy() || !e() || !settings()?.folders.engine_dir} onClick={() => void installEngine()}>
+            <button class="btn primary" disabled={busy() || !e() || !settings()?.folders.engine_dir} onClick={() => void installEngine()}>
               <Icon name="download" size={14} /> {e()?.active ? "Update" : "Install"}
             </button>
           </Show>
         </Setting>
         <Show when={check()?.newer_cuda}>
           <div class="setting compact">
-            <span class="small warn-text">Official builds now also use {check()?.newer_cuda}: choose it as the backend below to move to it (Sift never switches on its own).</span>
+            <span class="small warn-text">Official builds now offer {check()?.newer_cuda} — select it under Backend below to switch (Sift never switches automatically).</span>
           </div>
         </Show>
         <Show when={download()}>
@@ -218,52 +229,58 @@ export default function Engine(): JSX.Element {
             </div>
           )}
         </Show>
-        <Setting title="Check when Sift starts" desc="Shows a dot on the Engine menu when a newer build exists">
-          <Toggle label="Check when Sift starts" checked={settings()?.engine.check_at_startup ?? false} onChange={(v) => saveSetting("engine", "check_at_startup", v)} />
+        <Setting title="Check at startup" desc="Show an indicator on Engine in the sidebar when a newer build is available">
+          <Toggle label="Check at startup" checked={settings()?.engine.check_at_startup ?? false} onChange={(v) => saveSetting("engine", "check_at_startup", v)} />
         </Setting>
       </Group>
 
       <div class="two-col">
         <Group title="Build">
-          <Setting title="Backend" desc={`Detected: ${e()?.detected ?? "-"}${e()?.driver_cuda ? `; the NVIDIA driver supports CUDA ${e()?.driver_cuda}` : ""}`}>
-            <select class="input" onChange={(x) => saveSetting("engine", "backend", x.currentTarget.value)}>
+          <Setting title="Backend" desc={`Detected: ${e()?.detected ?? "-"}${e()?.driver_cuda ? ` (NVIDIA driver supports CUDA ${e()?.driver_cuda})` : ""}`}>
+            <select
+              class="input"
+              aria-label="Backend"
+              disabled={busy()}
+              value={e()?.backend ?? (isMac() ? "metal" : "cuda-13.5")}
+              onChange={(x) => saveSetting("engine", "backend", x.currentTarget.value)}
+            >
               <For each={backends()}>
-                {(b) => (
-                  <option value={b} selected={b === (e()?.backend ?? "cuda-13.5")}>
-                    {b}
-                  </option>
-                )}
+                {(b) => <option value={b}>{b}</option>}
               </For>
             </select>
           </Setting>
-          <Setting
-            title="CUDA runtime"
-            desc={e()?.toolkit ? `From the installed toolkit (${e()?.toolkit})` : "No CUDA toolkit found: the runtime package comes with the build"}
-          >
-            <span class="small muted">always download</span>
-            <Toggle label="Always download the CUDA runtime" checked={e()?.include_cudart === "always"} onChange={(v) => saveSetting("engine", "include_cudart", v ? "always" : "auto")} />
-          </Setting>
+          <Show when={!isMac()}>
+            <Setting
+              title="CUDA runtime"
+              desc={e()?.toolkit ? `Using installed CUDA toolkit (${e()?.toolkit})` : "No local CUDA toolkit detected — the official runtime package will be downloaded with the build"}
+            >
+              <span class="small muted">Always bundle</span>
+              <Toggle label="Always bundle CUDA runtime" disabled={busy()} checked={e()?.include_cudart === "always"} onChange={(v) => saveSetting("engine", "include_cudart", v ? "always" : "auto")} />
+            </Setting>
+          </Show>
           <FolderSetting kind="engine" title="Engine folder" />
         </Group>
 
         <Group title="Model servers">
           <For each={SERVER_INFO}>
-            {([id, desc]) => <ServerRow id={id} desc={desc} command={serverLines().list.find((c) => c.model === id)} commandError={serverLines().error} />}
+            {([id, label, desc]) => <ServerRow id={id} label={label} desc={desc} command={serverLines().list.find((c) => c.model === id)} commandError={serverLines().error} />}
           </For>
           <div class="setting compact">
-            <span class="small muted">A server stops as soon as it has no work, and every server stops with Sift.</span>
+            <span class="small muted">Model servers stop automatically when idle and always close when Sift exits.</span>
           </div>
         </Group>
       </div>
 
-      <Group title="Installed builds" aside={<span class="small muted">{e()?.builds.length ?? 0} in the engine folder</span>}>
+      <Group title="Installed builds" aside={<span class="small muted">{plural(e()?.builds.length ?? 0, "build")} installed</span>}>
         <Show when={e()?.builds.length} fallback={<div class="setting"><span class="muted">No build installed yet.</span></div>}>
           <table class="list">
             <thead>
               <tr>
                 <th>Build</th>
                 <th>Size</th>
-                <th>CUDA runtime inside</th>
+                <Show when={!isMac()}>
+                  <th>Bundled CUDA runtime</th>
+                </Show>
                 <th />
                 <th />
               </tr>
@@ -274,32 +291,34 @@ export default function Engine(): JSX.Element {
                   <tr>
                     <td class="mono">{b().name}</td>
                     <td class="mono">{b().size_mb} MB</td>
-                    <td class="mono">
-                      {b().cuda_runtime_mb ? `${b().cuda_runtime_mb} MB` : "-"}
-                      <Show when={b().cuda_runtime_mb && e()?.toolkit}>
-                        <button class="btn sm ghost" style={{ "margin-left": "6px" }} disabled={engineBusy()} onClick={() => void engineAction("remove_runtime", b().name)}>
-                          Remove
-                        </button>
-                      </Show>
-                    </td>
+                    <Show when={!isMac()}>
+                      <td class="mono">
+                        {b().cuda_runtime_mb ? `${b().cuda_runtime_mb} MB` : "-"}
+                        <Show when={b().cuda_runtime_mb && e()?.toolkit}>
+                          <button class="btn sm ghost" style={{ "margin-left": "6px" }} disabled={busy()} onClick={() => void engineAction("remove_runtime", b().name)}>
+                            Remove
+                          </button>
+                        </Show>
+                      </td>
+                    </Show>
                     <td>
-                      <Show when={b().active} fallback={<Show when={b().previous}><span class="badge">previous</span></Show>}>
-                        <span class="badge ok">active</span>
+                      <Show when={b().active} fallback={<Show when={b().previous}><span class="badge">Previous</span></Show>}>
+                        <span class="badge ok">Active</span>
                       </Show>
                     </td>
                     <td class="actions">
                       <Show when={!b().active}>
-                        <button class="btn sm" disabled={engineBusy()} onClick={() => void engineAction("use", b().name)}>
+                        <button class="btn sm" disabled={busy()} onClick={() => void engineAction("use", b().name)}>
                           Use
                         </button>
                       </Show>
                       <Show when={b().previous}>
-                        <button class="btn sm" disabled={engineBusy()} onClick={() => void engineAction("rollback")}>
+                        <button class="btn sm" disabled={busy()} onClick={() => void engineAction("rollback")}>
                           Roll back
                         </button>
                       </Show>
                       <Show when={!b().active && !b().previous}>
-                        <ConfirmButton label="Delete" confirm="Delete this build?" disabled={engineBusy()} onConfirm={() => void engineAction("remove", b().name)} />
+                        <ConfirmButton label="Delete" confirm="Delete this build?" disabled={busy()} onConfirm={() => void engineAction("remove", b().name)} />
                       </Show>
                     </td>
                   </tr>
@@ -316,7 +335,7 @@ export default function Engine(): JSX.Element {
         </Group>
       </Show>
       <Show when={!e()?.active && !settings()?.folders.engine_dir}>
-        <Callout kind="warn">Choose an engine folder first: Sift installs llama.cpp only where you say.</Callout>
+        <Callout kind="warn">Choose an engine folder first. Sift only installs llama.cpp into a folder you select.</Callout>
       </Show>
     </div>
   );

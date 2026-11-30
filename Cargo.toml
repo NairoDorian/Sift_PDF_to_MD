@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/sift-core", "crates/sift-cli", "app/src-tauri"]
 
 [workspace.package]
-version = "1.0.0-alpha.3"
+version = "1.0.0"
 edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.99"
@@ -23,7 +23,7 @@ unicode-general-category = "1.1"
 unicode-normalization = "0.1.26"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls", "gzip"] }
-zip = { version = "9.8.2", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 toml = "1.2.3"
 base64 = "0.23.1"
 candle-core = "0.11.1"

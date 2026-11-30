@@ -37,9 +37,9 @@ export const commands = {
 	 */
 	setFolder: (kind: FolderKind, path: string, moveFiles: boolean, options?: InvokeOptions) => __TAURI_INVOKE<FolderMove>("set_folder", { kind, path, moveFiles }, options),
 	/**
-	 * Open a folder in Explorer, or a file with its default app: only what Sift writes (the
-	 * converted `.md`, the `.txt` report). Explorer *runs* a program it is handed, so nothing else
-	 * goes through here.
+	 * Open a folder in the file manager, or a file with its default app: only what Sift writes
+	 * (the converted `.md`, `.txt` reports, and `.log` server logs). On Windows, Explorer *runs*
+	 * executables handed to it, so nothing else goes through here.
 	 */
 	openPath: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_path", { path }, options),
 	/** Show a file selected in its folder. */
@@ -390,6 +390,8 @@ export type EngineStatus_Deserialize = {
 	include_cudart: string,
 	check_at_startup: boolean,
 	builds: Build[],
+	/**  `"windows"`, `"macos"`, or `"linux"` */
+	platform: string,
 };
 
 /**  The Engine page: the active build, the builds in the engine folder, the machine's CUDA. */
@@ -410,6 +412,8 @@ export type EngineStatus_Serialize = {
 	include_cudart: string,
 	check_at_startup: boolean,
 	builds: Build[],
+	/**  `"windows"`, `"macos"`, or `"linux"` */
+	platform: string,
 };
 
 /**  Which folder `set_folder` changes. */

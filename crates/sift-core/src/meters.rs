@@ -112,7 +112,39 @@ mod os {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+mod os {
+    /// (idle + iowait, total) CPU jiffies from `/proc/stat`.
+    pub fn cpu_times() -> Option<(u64, u64)> {
+        let text = std::fs::read_to_string("/proc/stat").ok()?;
+        let line = text.lines().find(|l| l.starts_with("cpu "))?;
+        let vals: Vec<u64> = line.split_whitespace().skip(1).filter_map(|s| s.parse().ok()).collect();
+        if vals.len() < 4 {
+            return None;
+        }
+        let idle = vals[3] + vals.get(4).copied().unwrap_or(0);
+        let total: u64 = vals.iter().sum();
+        Some((idle, total))
+    }
+
+    /// (used, total) physical memory in MB from `/proc/meminfo`.
+    pub fn ram_mb() -> Option<(u64, u64)> {
+        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let mut total_kb = None;
+        let mut avail_kb = None;
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("MemTotal:") {
+                total_kb = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok());
+            } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                avail_kb = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok());
+            }
+        }
+        let (total, avail) = (total_kb?, avail_kb?);
+        Some((total.saturating_sub(avail) / 1024, total / 1024))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod os {
     pub fn cpu_times() -> Option<(u64, u64)> {
         None

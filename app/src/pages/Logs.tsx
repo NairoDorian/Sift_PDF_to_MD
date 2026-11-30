@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { Icon } from "../components/Icon";
 import { PageHead, Seg } from "../components/ui";
+import { plural } from "../lib/format";
 import { logs, setLogs, type LogEntry } from "../lib/store";
 
 /* This session's events (docs/events.md), readable: time, kind, message. Progress counts of one
@@ -20,13 +21,17 @@ export default function Logs(): JSX.Element {
   const [copied, setCopied] = createSignal(false);
   const shown = () => logs().filter(keep[filter()]);
   const copy = async () => {
-    await navigator.clipboard.writeText(shown().map((l) => `${l.time}  ${l.kind}  ${l.text}`).join("\n"));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(shown().map((l) => `${l.time}  ${l.kind}  ${l.text}`).join("\n"));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* ignore clipboard denial */
+    }
   };
   return (
     <div class="page">
-      <PageHead title="Logs" desc="This session's events. Each run also keeps its trace and the model servers' logs in its output folder, under .sift\logs." />
+      <PageHead title="Logs" desc="Events from this session. Each conversion also saves a trace and model server logs under .sift/logs in its output folder." />
       <section class="group">
         <div class="group-head">
           <Seg<Filter>
@@ -41,7 +46,7 @@ export default function Logs(): JSX.Element {
             onChange={setFilter}
           />
           <div class="aside">
-            <span class="small muted mono">{shown().length} lines</span>
+            <span class="small muted mono">{plural(shown().length, "line")}</span>
             <button class="btn sm" disabled={!shown().length} onClick={() => void copy()}>
               <Icon name={copied() ? "check" : "copy"} size={13} /> {copied() ? "Copied" : "Copy"}
             </button>
@@ -51,13 +56,13 @@ export default function Logs(): JSX.Element {
           </div>
         </div>
         <div class="box log-box">
-          <Show when={shown().length} fallback={<div class="log-line"><span /><span /><span class="m muted">Nothing yet.</span></div>}>
-            <For each={shown()}>
+          <Show when={shown().length} fallback={<div class="log-line"><span /><span /><span class="m muted">No events yet.</span></div>}>
+            <For each={shown()} keyed={(l) => l.id}>
               {(l) => (
-                <div class={["log-line", l.level === "progress" ? "info" : l.level]}>
-                  <span class="t">{l.time}</span>
-                  <span class="k ellipsis">{l.kind.replace(/^stage:/, "")}</span>
-                  <span class="m">{l.text}</span>
+                <div class={["log-line", l().level === "progress" ? "info" : l().level]}>
+                  <span class="t">{l().time}</span>
+                  <span class="k ellipsis">{l().kind.replace(/^stage:/, "")}</span>
+                  <span class="m">{l().text}</span>
                 </div>
               )}
             </For>

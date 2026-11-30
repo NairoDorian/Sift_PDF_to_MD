@@ -167,7 +167,14 @@ pub struct EngineSettings {
 }
 impl Default for EngineSettings {
     fn default() -> Self {
-        EngineSettings { backend: "cuda-13.5".into(), check_at_startup: false, include_cudart: "auto".into() }
+        let backend = if cfg!(windows) {
+            "cuda-13.5"
+        } else if cfg!(target_os = "macos") {
+            "metal"
+        } else {
+            "auto"
+        };
+        EngineSettings { backend: backend.into(), check_at_startup: false, include_cudart: "auto".into() }
     }
 }
 

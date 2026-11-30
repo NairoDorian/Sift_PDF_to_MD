@@ -23,9 +23,10 @@ manager: detect new builds, install, update, roll back, from the Engine page or 
 
 ## Start here (handover for the next AI agent)
 
-**Status (2026-11-25).** The final architecture is in place, the code is public, and releases ship
-as Windows installers from the Release workflow (1.0.0-alpha.2 was the first; 1.0.0-alpha.3
-carries the audit's fixes, the server panels, the meters and the strainer-only mark):
+**Status (2026-11-30).** Sift **1.0.0** is ready for release after Audit Round 4 (`docs/AUDIT.md`),
+full English UI polish, typed commands/events (`tauri-specta`), dependency updates, and
+cross-platform installer builds (Windows NSIS `.exe`, Linux `.deb`/`.AppImage`, macOS Apple Silicon
+`.dmg` from `.github/workflows/release.yml`):
 - **Repository:** <https://github.com/NairoDorian/Sift_PDF_to_MD>, first commit 2026-11-19. Everything
   is at the repository root (the `V1/` folder was flattened that day). The first, Python version
   and the multi-model experiments are gone; the Python version's recorded run lives on as the

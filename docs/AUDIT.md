@@ -251,3 +251,56 @@ Checked and sound, no change:
   llama.cpp installed into an empty folder (226 MB, CUDA runtime from the toolkit, verified
   before switching), models found in the chosen folder, then "Everything is in place".
 - The remaining V0 mentions name where code was ported from (kept on purpose, AGENTS.md).
+
+**Round 4 (2026-11-30): release readiness audit (concurrency, VRAM scheduling, Windows console
+flashes, UI reactivity, cross-platform builds, release workflow); golden 14/14, clippy clean.**
+
+- `app/src-tauri/src/main.rs:open_path` — Engine page's "Open log file" button failed on every
+  `.log` server log because `open_path` only allowed `.md` and `.txt` — bug — none — fixed: `.log`
+  added alongside `.md`, `.txt`, and directories; cross-platform openers added (`explorer` / `open`
+  / `xdg-open`)
+- `engine.rs:driver_cuda`, `app/src-tauri/src/main.rs:about_info` — `nvidia-smi` spawned without
+  `CREATE_NO_WINDOW` in release builds, flashing a console window on page switches, and ran
+  synchronously on Tokio's async runtime (twice per `engine_status` call) — bug — none — fixed:
+  `CREATE_NO_WINDOW` added, `engine_status` / `overview` / `about_info` / `set_folder` moved to
+  `spawn_blocking`, `driver_cuda` queried once per `engine_status`
+- `app/src-tauri/src/main.rs:model_download`, `model_delete`, `set_folder`, `exclusive` — model
+  downloads had no concurrency guard (double-clicking or converting/deleting during a download
+  raced on `.part` files), `BUSY` / `CANCEL` stayed stuck if a thread panicked, and small model
+  files emitted no progress until completion (`last = 0` with 20 MB steps) — bug — none — fixed:
+  RAII drop guards (`BusyGuard`, `CancelGuard`, `ModelDownloadGuard`), shared download lock across
+  all commands, 2 MB progress steps initialized at `u64::MAX`
+- `app/src-tauri/src/main.rs:start_convert` — leaving Pages blank in the window did not clear a
+  saved `convert.pages` setting, and invalid strings like `"abc"` silently parsed as page 1 — bug
+  — none — fixed: always overrides `cfg.convert.pages` and validates 1-based page specs in both
+  the UI and backend
+- `pipeline.rs:run_brain`, `assemble_and_write`, `batch.rs` — Gemma's `wait_ready(None)` ignored
+  Cancel during startup and loops; in sequential folder mode with multiple PDFs, File 0's Gemma
+  loaded while File 1's surya was still in VRAM — bug — none — fixed: `LlamaServer::unload`,
+  sequential folder mode finishes and unloads between files, Cancel passed to `wait_ready` and
+  checked inside `run_brain` and `assemble_and_write`
+- `engine.rs:check`, `status`, `rollback`, `download` — switching backend at the same build tag
+  reported "up to date" and hid Install; `status` reported stale `current.txt` after deleting a
+  build folder; `rollback` skipped `plain_name` and `verify`; `download` did not check truncated
+  byte count and metadata calls had a 30-minute timeout — bug — none — fixed with unit tests
+- `models.rs:download_file`, `delete`, `upstream_revision` — extensionless files (`LICENSE`) got a
+  double-dot `..part` filename; `delete` left `.part` files behind; `upstream_revision` had no HTTP
+  timeout — bug — none — fixed
+- `pipeline.rs:Runtime::new` — missing `prompts/` panicked worker threads instead of failing
+  cleanly — risk — none — fixed: validated up front in `Runtime::new`
+- `app/src-tauri/src/main.rs:setup`, `app/src/lib/store.ts` — opt-in startup engine check raced
+  ahead of webview event listeners — bug — none — fixed: triggered from `store.ts::start()` once
+  listeners are mounted
+- `app/src/pages/Convert.tsx`, `Engine.tsx` — `<select>` elements used `selected` on `<option>`
+  instead of reactive `value` on `<select>` — bug — none — fixed; also added folder-mode Report
+  buttons, unresolved-value warning count, and full English UI polish
+- `.github/workflows/release.yml` — `awk` substring match on `"1.0.0"` also matched
+  `"1.0.0-alpha.3"`, and `--prerelease` was unconditional — bug — none — fixed (`$2 == v`,
+  conditional `--prerelease`, optional `publish` input, Windows + Linux + macOS jobs)
+- `paths.rs:folder`, `docs/settings.md` — error text pointed to `(Settings)` instead of Setup /
+  Engine / Models — cleanup — none — fixed
+- `paths.rs`, `pdfium.rs`, `engine.rs`, `llm/mod.rs`, `meters.rs`, `main.rs` — added Linux & macOS
+  support (XDG / Application Support config dirs, bundled resource dir registration, `.tar.gz`
+  extraction with traversal checks, `LD_LIBRARY_PATH` / `DYLD_LIBRARY_PATH`, Linux
+  `PR_SET_PDEATHSIG`, Linux `/proc` CPU & RAM meters, platform-aware backends, macOS `icon.icns`)
+  with zero new dependencies — enhancement — none — implemented and tested

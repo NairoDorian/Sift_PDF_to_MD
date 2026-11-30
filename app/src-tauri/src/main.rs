@@ -12,32 +12,102 @@
 
 mod ipc;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
 use ipc::*;
 use sift_core::config::Config;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_specta::Event;
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static CANCEL: LazyLock<Mutex<Option<Arc<AtomicBool>>>> = LazyLock::new(|| Mutex::new(None));
+static DOWNLOADING_MODELS: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 fn err(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-/// Run `job` on its own thread unless another long job (conversion, engine install) runs.
+struct BusyGuard;
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
+struct CancelGuard;
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        *CANCEL.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
+struct ModelDownloadGuard(Vec<String>);
+impl Drop for ModelDownloadGuard {
+    fn drop(&mut self) {
+        let mut set = DOWNLOADING_MODELS.lock().unwrap_or_else(|p| p.into_inner());
+        for id in &self.0 {
+            set.remove(id);
+        }
+    }
+}
+
+fn any_model_downloading() -> bool {
+    !DOWNLOADING_MODELS.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
+}
+
+/// Run `job` on its own thread unless another long job (conversion, engine install) or model
+/// download is already running. A drop guard guarantees `BUSY` clears even on panic.
 fn exclusive(job: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    if any_model_downloading() {
+        return Err("Wait for model downloads to finish first.".into());
+    }
     if BUSY.swap(true, Ordering::SeqCst) {
         return Err("Busy: wait for the current job to finish.".into());
     }
-    std::thread::spawn(move || {
-        job();
+    if any_model_downloading() {
         BUSY.store(false, Ordering::SeqCst);
+        return Err("Wait for model downloads to finish first.".into());
+    }
+    std::thread::spawn(move || {
+        let _busy = BusyGuard;
+        job();
     });
+    Ok(())
+}
+
+/// Validate a 1-based page selection such as `1-5, 137`, `249-`, or `-10`.
+fn validate_pages_spec(spec: &str) -> Result<(), String> {
+    let trimmed = spec.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    for raw in trimmed.split(',') {
+        let part = raw.trim();
+        if part.is_empty() {
+            return Err(format!("Invalid page range {spec:?}: remove extra commas."));
+        }
+        let ok = match part.split_once('-') {
+            Some((a, b)) => {
+                let a = a.trim();
+                let b = b.trim();
+                let a_ok = a.is_empty() || a.parse::<usize>().is_ok_and(|n| n >= 1);
+                let b_ok = b.is_empty() || b.parse::<usize>().is_ok_and(|n| n >= 1);
+                let order_ok = match (a.parse::<usize>().ok(), b.parse::<usize>().ok()) {
+                    (Some(lo), Some(hi)) => lo <= hi,
+                    _ => true,
+                };
+                (!a.is_empty() || !b.is_empty()) && a_ok && b_ok && order_ok
+            }
+            None => part.parse::<usize>().is_ok_and(|n| n >= 1),
+        };
+        if !ok {
+            return Err(format!("Invalid page range {part:?}: use numbers like 1-5, 12."));
+        }
+    }
     Ok(())
 }
 
@@ -46,16 +116,17 @@ fn exclusive(job: impl FnOnce() + Send + 'static) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 fn start_convert(app: AppHandle, req: ConvertRequest) -> Result<(), String> {
+    let pages = req.pages.as_deref().unwrap_or("").trim().to_string();
+    validate_pages_spec(&pages)?;
     let cancel = Arc::new(AtomicBool::new(false));
     let c2 = cancel.clone();
     exclusive(move || {
-        *CANCEL.lock().unwrap() = Some(c2.clone());
+        *CANCEL.lock().unwrap_or_else(|p| p.into_inner()) = Some(c2.clone());
+        let _cancel_guard = CancelGuard;
         let r = (|| -> anyhow::Result<i32> {
             let mut cfg = Config::load(None)?;
-            // set, never merged: an option switched off on the page is off for this run
-            if let Some(p) = req.pages.filter(|p| !p.trim().is_empty()) {
-                cfg.convert.pages = p;
-            }
+            // set, never merged: an option switched off (or blank pages) on the page applies as-is
+            cfg.convert.pages = pages;
             cfg.convert.mode = req.mode;
             cfg.convert.tables = req.tables;
             cfg.convert.keep_headers = req.keep_headers;
@@ -91,7 +162,6 @@ fn start_convert(app: AppHandle, req: ConvertRequest) -> Result<(), String> {
             Err(e) => ConvertDone { ok: false, cancelled, error: Some(format!("{e:#}")) },
         };
         let _ = done.emit(&app);
-        *CANCEL.lock().unwrap() = None;
     })
 }
 
@@ -99,7 +169,7 @@ fn start_convert(app: AppHandle, req: ConvertRequest) -> Result<(), String> {
 #[tauri::command]
 #[specta::specta]
 fn cancel_convert() -> bool {
-    match CANCEL.lock().unwrap().as_ref() {
+    match CANCEL.lock().unwrap_or_else(|p| p.into_inner()).as_ref() {
         Some(c) => {
             c.store(true, Ordering::Relaxed);
             true
@@ -199,40 +269,50 @@ async fn md_preview(path: String, max_bytes: Option<usize>) -> Result<String, St
 #[tauri::command]
 #[specta::specta]
 async fn set_folder(kind: FolderKind, path: String, move_files: bool) -> Result<FolderMove, String> {
-    let new = PathBuf::from(path.trim());
-    std::fs::create_dir_all(&new).map_err(|e| format!("cannot use {}: {e}", new.display()))?;
-    let probe = new.join(".sift-write-test");
-    std::fs::write(&probe, b"").map_err(|e| format!("{} is not writable: {e}", new.display()))?;
-    let _ = std::fs::remove_file(&probe);
-    let mut cfg = Config::load_saved().map_err(err)?;
-    let old = match kind {
-        FolderKind::Engine => cfg.folders.engine_dir.clone(),
-        FolderKind::Models => cfg.folders.models_dir.clone(),
-    };
-    let mut moved = Vec::new();
-    if move_files && !old.trim().is_empty() && Path::new(&old) != new.as_path() {
-        for e in std::fs::read_dir(&old).map_err(|e| e.to_string())?.flatten() {
-            let to = new.join(e.file_name());
-            if to.exists() {
-                continue;
+    if BUSY.load(Ordering::SeqCst) {
+        return Err("Wait for the current job to finish before changing folders.".into());
+    }
+    if kind == FolderKind::Models && any_model_downloading() {
+        return Err("Wait for model downloads to finish before changing the models folder.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let new = PathBuf::from(path.trim());
+        std::fs::create_dir_all(&new).map_err(|e| format!("cannot use {}: {e}", new.display()))?;
+        let probe = new.join(".sift-write-test");
+        std::fs::write(&probe, b"").map_err(|e| format!("{} is not writable: {e}", new.display()))?;
+        let _ = std::fs::remove_file(&probe);
+        let mut cfg = Config::load_saved().map_err(err)?;
+        let old = match kind {
+            FolderKind::Engine => cfg.folders.engine_dir.clone(),
+            FolderKind::Models => cfg.folders.models_dir.clone(),
+        };
+        let mut moved = Vec::new();
+        if move_files && !old.trim().is_empty() && Path::new(&old) != new.as_path() {
+            for e in std::fs::read_dir(&old).map_err(|e| e.to_string())?.flatten() {
+                let to = new.join(e.file_name());
+                if to.exists() {
+                    continue;
+                }
+                std::fs::rename(e.path(), &to).map_err(|x| {
+                    format!(
+                        "cannot move {} to {} ({x}); move the files yourself, then choose 'Use as-is'",
+                        e.path().display(),
+                        to.display()
+                    )
+                })?;
+                moved.push(e.file_name().to_string_lossy().to_string());
             }
-            std::fs::rename(e.path(), &to).map_err(|x| {
-                format!(
-                    "cannot move {} to {} ({x}); move the files yourself, then choose 'use as it is'",
-                    e.path().display(),
-                    to.display()
-                )
-            })?;
-            moved.push(e.file_name().to_string_lossy().to_string());
         }
-    }
-    let s = new.display().to_string();
-    match kind {
-        FolderKind::Engine => cfg.folders.engine_dir = s,
-        FolderKind::Models => cfg.folders.models_dir = s,
-    }
-    cfg.save().map_err(err)?;
-    Ok(FolderMove { moved, old })
+        let s = new.display().to_string();
+        match kind {
+            FolderKind::Engine => cfg.folders.engine_dir = s,
+            FolderKind::Models => cfg.folders.models_dir = s,
+        }
+        cfg.save().map_err(err)?;
+        Ok(FolderMove { moved, old })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The model servers' command lines as Sift would start them now (Engine page, read-only).
@@ -278,9 +358,9 @@ async fn server_log(model: String, output: String) -> Result<ServerLog, String> 
     Ok(ServerLog { file: Some(entry.path().display().to_string()), lines: tail })
 }
 
-/// Open a folder in Explorer, or a file with its default app: only what Sift writes (the
-/// converted `.md`, the `.txt` report). Explorer *runs* a program it is handed, so nothing else
-/// goes through here.
+/// Open a folder in the file manager, or a file with its default app: only what Sift writes
+/// (the converted `.md`, `.txt` reports, and `.log` server logs). On Windows, Explorer *runs*
+/// executables handed to it, so nothing else goes through here.
 #[tauri::command]
 #[specta::specta]
 async fn open_path(path: String) -> Result<(), String> {
@@ -288,57 +368,97 @@ async fn open_path(path: String) -> Result<(), String> {
     if !p.exists() {
         return Err(format!("{path} does not exist"));
     }
-    let ours = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("txt"));
+    let ours = p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("txt") || e.eq_ignore_ascii_case("log")
+    });
     if !p.is_dir() && !ours {
-        return Err(format!("{path}: only folders, Markdown and reports open from here"));
+        return Err(format!("{path}: only folders, Markdown, reports, and logs can be opened from here"));
     }
-    std::process::Command::new("explorer").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+    #[cfg(windows)]
+    let res = std::process::Command::new("explorer").arg(&path).spawn();
+    #[cfg(target_os = "macos")]
+    let res = std::process::Command::new("open").arg(&path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let res = std::process::Command::new("xdg-open").arg(&path).spawn();
+    res.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Show a file selected in its folder.
 #[tauri::command]
 #[specta::specta]
 async fn reveal_path(path: String) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    if !Path::new(&path).exists() {
+    let p = Path::new(&path);
+    if !p.exists() {
         return Err(format!("{path} does not exist"));
     }
-    // explorer parses `/select,"<path>"` itself: the argument goes as written, not re-quoted
-    std::process::Command::new("explorer")
-        .raw_arg(format!("/select,\"{path}\""))
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if path.contains(['"', '\r', '\n']) {
+            return Err("invalid characters in path".into());
+        }
+        // explorer parses `/select,"<path>"` itself: the argument goes as written, not re-quoted
+        std::process::Command::new("explorer")
+            .raw_arg(format!("/select,\"{path}\""))
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").args(["-R", &path]).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let target = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+        std::process::Command::new("xdg-open").arg(target).spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
 }
 
 /// The About page's links (the repository, the licenses), in the default browser.
 #[tauri::command]
 #[specta::specta]
 async fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") {
-        return Err("only https links open".into());
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("only valid https links can be opened".into());
     }
-    std::process::Command::new("explorer").arg(&url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    #[cfg(windows)]
+    let res = std::process::Command::new("explorer").arg(&url).spawn();
+    #[cfg(target_os = "macos")]
+    let res = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let res = std::process::Command::new("xdg-open").arg(&url).spawn();
+    res.map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// What the window needs to know at a glance (onboarding, footer, menu dot).
 #[tauri::command]
 #[specta::specta]
 async fn overview() -> Overview {
-    let cfg = Config::load_saved().unwrap_or_default();
-    Overview {
+    tauri::async_runtime::spawn_blocking(|| {
+        let cfg = Config::load_saved().unwrap_or_default();
+        Overview {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            settings_file: sift_core::paths::settings_file().display().to_string(),
+            portable: sift_core::paths::portable_dir().is_some(),
+            engine_dir: cfg.folders.engine_dir,
+            models_dir: cfg.folders.models_dir,
+            engine_active: sift_core::engine::status().active,
+            models: sift_core::models::all().unwrap_or_default().iter().map(|m| m.status()).collect(),
+            check_at_startup: cfg.engine.check_at_startup,
+        }
+    })
+    .await
+    .unwrap_or_else(|_| Overview {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        settings_file: sift_core::paths::settings_file().display().to_string(),
-        portable: sift_core::paths::portable_dir().is_some(),
-        engine_dir: cfg.folders.engine_dir,
-        models_dir: cfg.folders.models_dir,
-        engine_active: sift_core::engine::status().active,
-        models: sift_core::models::all().unwrap_or_default().iter().map(|m| m.status()).collect(),
-        check_at_startup: cfg.engine.check_at_startup,
-    }
+        settings_file: String::new(),
+        portable: false,
+        engine_dir: String::new(),
+        models_dir: String::new(),
+        engine_active: None,
+        models: vec![],
+        check_at_startup: false,
+    })
 }
 
 // ---- the engine (ZER0's llama.cpp page) ----------------------------------------------------
@@ -346,22 +466,41 @@ async fn overview() -> Overview {
 #[tauri::command]
 #[specta::specta]
 async fn engine_status() -> EngineStatus {
-    let s = sift_core::engine::status();
-    let cfg = Config::load_saved().unwrap_or_default();
-    let cuda = if cfg.engine.backend.starts_with("cuda-") { cfg.engine.backend.as_str() } else { "cuda-13.5" };
-    EngineStatus {
-        active: s.active,
-        previous: s.previous,
-        version: s.version,
-        dir: s.dir.map(|d| d.display().to_string()),
-        detected: sift_core::engine::detect_backend(),
-        driver_cuda: sift_core::engine::driver_cuda().map(|(a, b)| format!("{a}.{b}")),
-        toolkit: sift_core::engine::system_cudart_dir(cuda).map(|p| p.display().to_string()),
-        builds: sift_core::engine::list().unwrap_or_default(),
-        backend: cfg.engine.backend,
-        include_cudart: cfg.engine.include_cudart,
-        check_at_startup: cfg.engine.check_at_startup,
-    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let s = sift_core::engine::status();
+        let cfg = Config::load_saved().unwrap_or_default();
+        let cuda = if cfg.engine.backend.starts_with("cuda-") { cfg.engine.backend.as_str() } else { "cuda-13.5" };
+        let drv = sift_core::engine::driver_cuda();
+        EngineStatus {
+            active: s.active,
+            previous: s.previous,
+            version: s.version,
+            dir: s.dir.map(|d| d.display().to_string()),
+            detected: sift_core::engine::detect_backend_with_cuda(drv),
+            driver_cuda: drv.map(|(a, b)| format!("{a}.{b}")),
+            toolkit: sift_core::engine::system_cudart_dir(cuda).map(|p| p.display().to_string()),
+            builds: sift_core::engine::list().unwrap_or_default(),
+            backend: cfg.engine.backend,
+            include_cudart: cfg.engine.include_cudart,
+            check_at_startup: cfg.engine.check_at_startup,
+            platform: sift_core::engine::platform_name().to_string(),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| EngineStatus {
+        active: None,
+        previous: None,
+        version: None,
+        dir: None,
+        backend: Config::default().engine.backend,
+        detected: "cpu".into(),
+        driver_cuda: None,
+        toolkit: None,
+        include_cudart: "auto".into(),
+        check_at_startup: false,
+        builds: vec![],
+        platform: sift_core::engine::platform_name().to_string(),
+    })
 }
 
 /// Read the release list (no download) and tell the window whether a newer build exists.
@@ -439,19 +578,33 @@ fn engine_action(app: AppHandle, action: EngineAction, build: Option<String>) ->
 #[tauri::command]
 #[specta::specta]
 fn model_download(app: AppHandle, id: String) -> Result<(), String> {
+    if BUSY.load(Ordering::SeqCst) {
+        return Err("Wait for the current conversion or engine task to finish first.".into());
+    }
     sift_core::paths::models_dir().map_err(err)?;
     let entries = if id == "all" {
         sift_core::models::all().map_err(err)?
     } else {
         vec![sift_core::models::get(&id).map_err(err)?]
     };
+    let ids: Vec<String> = entries.iter().map(|e| e.id.clone()).collect();
+    {
+        let mut active = DOWNLOADING_MODELS.lock().unwrap_or_else(|p| p.into_inner());
+        if ids.iter().any(|x| active.contains(x)) {
+            return Err("That model is already downloading.".into());
+        }
+        for x in &ids {
+            active.insert(x.clone());
+        }
+    }
     std::thread::spawn(move || {
+        let _guard = ModelDownloadGuard(ids);
         for e in entries {
             let a = app.clone();
-            let last = Mutex::new(0u64);
+            let last = Mutex::new(u64::MAX);
             let r = sift_core::models::download(&e, None, &|file, phase, done, total| {
-                let step = done / 20_000_000;
-                let mut l = last.lock().unwrap();
+                let step = done / 2_000_000;
+                let mut l = last.lock().unwrap_or_else(|p| p.into_inner());
                 if *l != step || done == total {
                     *l = step;
                     let p = ModelProgress {
@@ -464,6 +617,7 @@ fn model_download(app: AppHandle, id: String) -> Result<(), String> {
                     let _ = p.emit(&a);
                 }
             });
+            DOWNLOADING_MODELS.lock().unwrap_or_else(|p| p.into_inner()).remove(&e.id);
             let _ = ModelDone { id: e.id.clone(), ok: r.is_ok(), error: r.err().map(|x| format!("{x:#}")) }.emit(&app);
         }
     });
@@ -484,7 +638,17 @@ async fn model_verify(id: String) -> Result<Vec<ModelFile>, String> {
 #[tauri::command]
 #[specta::specta]
 async fn model_delete(id: String) -> Result<(), String> {
-    sift_core::models::delete(&sift_core::models::get(&id).map_err(err)?).map_err(err)
+    if BUSY.load(Ordering::SeqCst) {
+        return Err("Wait for the current job to finish before deleting models.".into());
+    }
+    if DOWNLOADING_MODELS.lock().unwrap_or_else(|p| p.into_inner()).contains(&id) {
+        return Err("Wait for the model download to finish first.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        sift_core::models::delete(&sift_core::models::get(&id).map_err(err)?).map_err(err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -511,41 +675,55 @@ async fn models_check() -> Result<Vec<ModelRevision>, String> {
 #[tauri::command]
 #[specta::specta]
 async fn about_info() -> AboutInfo {
-    let mut gpus = Vec::new();
-    if let Ok(o) = std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=name,memory.total,memory.used,driver_version", "--format=csv,noheader,nounits"])
-        .output()
-    {
-        for l in String::from_utf8_lossy(&o.stdout).lines() {
-            let f: Vec<&str> = l.split(',').map(str::trim).collect();
-            if f.len() >= 4 {
-                gpus.push(Gpu {
-                    name: f[0].to_string(),
-                    total_mib: f[1].parse().unwrap_or(0),
-                    used_mib: f[2].parse().unwrap_or(0),
-                    driver: f[3].to_string(),
-                });
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut gpus = Vec::new();
+        let mut cmd = std::process::Command::new("nvidia-smi");
+        cmd.args(["--query-gpu=name,memory.total,memory.used,driver_version", "--format=csv,noheader,nounits"]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        if let Ok(o) = cmd.output() {
+            for l in String::from_utf8_lossy(&o.stdout).lines() {
+                let f: Vec<&str> = l.split(',').map(str::trim).collect();
+                if f.len() >= 4 {
+                    gpus.push(Gpu {
+                        name: f[0].to_string(),
+                        total_mib: f[1].parse().unwrap_or(0),
+                        used_mib: f[2].parse().unwrap_or(0),
+                        driver: f[3].to_string(),
+                    });
+                }
             }
         }
-    }
-    AboutInfo {
+        AboutInfo {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            settings: sift_core::paths::settings_file().display().to_string(),
+            exe_dir: std::env::current_exe()
+                .ok()
+                .and_then(|e| e.parent().map(|d| d.display().to_string()))
+                .unwrap_or_default(),
+            gpus,
+            driver_cuda: sift_core::engine::driver_cuda().map(|(a, b)| format!("{a}.{b}")),
+            cpu_threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+        }
+    })
+    .await
+    .unwrap_or_else(|_| AboutInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
-        settings: sift_core::paths::settings_file().display().to_string(),
-        exe_dir: std::env::current_exe()
-            .ok()
-            .and_then(|e| e.parent().map(|d| d.display().to_string()))
-            .unwrap_or_default(),
-        gpus,
-        driver_cuda: sift_core::engine::driver_cuda().map(|(a, b)| format!("{a}.{b}")),
-        cpu_threads: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
-    }
+        settings: String::new(),
+        exe_dir: String::new(),
+        gpus: vec![],
+        driver_cuda: None,
+        cpu_threads: 1,
+    })
 }
 
 /// The footer's meters (ZER0's `system_monitor.rs`): one thread for the app's lifetime, a sample
 /// a second while the window shows, one event each; while it is hidden or minimized only a 3 s
 /// wake to look again (and keep the CPU baseline fresh): no query, no event.
 fn start_meters(app: AppHandle) {
-    use tauri::Manager;
     let run = move || {
         let mut sampler = sift_core::meters::Sampler::new();
         loop {
@@ -673,21 +851,13 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(handler)
         .setup(move |app| {
+            // Register Tauri's bundled resource directory so prompts, catalog and pdfium are
+            // found across Windows NSIS, Linux .deb/.AppImage, and macOS .app/.dmg installs.
+            if let Ok(dir) = app.path().resource_dir() {
+                sift_core::paths::set_resource_dir(dir);
+            }
             // before any event: a typed event finds its name through what is mounted here
             ipc.mount_events(app);
-            // the start-up check only when the user turned it on (asked in onboarding)
-            if Config::load_saved()
-                .map(|c| c.engine.check_at_startup && !c.folders.engine_dir.is_empty())
-                .unwrap_or(false)
-            {
-                let h = app.handle().clone();
-                std::thread::spawn(move || {
-                    let backend = Config::load_saved().map(|c| c.engine.backend).unwrap_or_default();
-                    if let Ok(c) = sift_core::engine::check(&backend) {
-                        let _ = EngineChecked(c).emit(&h);
-                    }
-                });
-            }
             start_meters(app.handle().clone());
             Ok(())
         })
@@ -713,5 +883,15 @@ mod tests {
             "app/src/lib/bindings.ts is out of date: start the window once in a debug build, or run \
              `SIFT_WRITE_BINDINGS=1 cargo test -p sift-app bindings_are_current`"
         );
+    }
+
+    #[test]
+    fn pages_spec_validation() {
+        for ok in ["", "   ", "1", "1-5", "1-5, 12, 20-", "-10", "3-3"] {
+            assert!(super::validate_pages_spec(ok).is_ok(), "{ok:?}");
+        }
+        for bad in ["abc", "0", "0-5", "5-2", "1,,2", "-", "1-2-3", "1, "] {
+            assert!(super::validate_pages_spec(bad).is_err(), "{bad:?}");
+        }
     }
 }

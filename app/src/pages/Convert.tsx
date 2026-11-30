@@ -88,13 +88,34 @@ function Stages(): JSX.Element {
   );
 }
 
+function pagesError(spec: string): string | null {
+  const trimmed = spec.trim();
+  if (!trimmed) return null;
+  for (const raw of trimmed.split(",")) {
+    const part = raw.trim();
+    if (!part) return "Remove extra commas in page range.";
+    if (part.includes("-")) {
+      const pieces = part.split("-");
+      if (pieces.length !== 2) return `Invalid range "${part}".`;
+      const [a, b] = pieces.map((s) => s.trim());
+      if (!a && !b) return `Invalid range "${part}".`;
+      if (a && !/^[1-9]\d*$/.test(a)) return `Invalid page number "${a}".`;
+      if (b && !/^[1-9]\d*$/.test(b)) return `Invalid page number "${b}".`;
+      if (a && b && Number(a) > Number(b)) return `Range "${part}" is reversed.`;
+    } else if (!/^[1-9]\d*$/.test(part)) {
+      return `Invalid page number "${part}".`;
+    }
+  }
+  return null;
+}
+
 function PdfCard(): JSX.Element {
   const choosePdf = async () => {
     const p = await pickPdf();
     if (p) await chooseInput(p);
   };
   const chooseFolder = async () => {
-    const p = await pickFolder("A folder of PDFs");
+    const p = await pickFolder("Choose a folder of PDFs");
     if (p) await chooseInput(p);
   };
   const info = () => inputInfo();
@@ -108,10 +129,10 @@ function PdfCard(): JSX.Element {
             <DocGlyph kind="pdf" dim />
             <div class="hint">
               <b>Drop a PDF or a folder of PDFs here</b>
-              <span class="muted small">or choose one. The file never leaves this computer.</span>
+              <span class="muted small">or browse to select one. Your files never leave this computer.</span>
             </div>
             <button class="btn primary" onClick={choosePdf}>
-              <Icon name="pdf" size={15} /> Choose a PDF
+              <Icon name="pdf" size={15} /> Choose PDF
             </button>
             <button class="btn" onClick={chooseFolder}>
               <Icon name="folder" size={15} /> Folder
@@ -141,7 +162,7 @@ function PdfCard(): JSX.Element {
             <button class="btn sm" onClick={chooseFolder}>
               Folder...
             </button>
-            <button class="btn sm icon ghost" title="Clear" onClick={() => chooseInput("")}>
+            <button class="btn sm icon ghost" title="Clear selection" onClick={() => chooseInput("")}>
               <Icon name="x" size={14} />
             </button>
           </Show>
@@ -153,11 +174,11 @@ function PdfCard(): JSX.Element {
 
 function describeInput(): string {
   const i = inputInfo();
-  if (!i) return "reading...";
+  if (!i) return "Reading...";
   if (i.kind === "folder") {
     const top = i.pdfs ?? 0;
     const all = i.pdfs_all ?? top;
-    return `${plural(top, "PDF")}${all > top ? ` (${all} with its subfolders)` : ""}`;
+    return `${plural(top, "PDF")}${all > top ? ` (${all} including subfolders)` : ""}`;
   }
   return [i.pages != null ? plural(i.pages, "page") : null, i.size != null ? size(i.size) : null].filter(Boolean).join(" · ");
 }
@@ -168,6 +189,7 @@ function Sifter(): JSX.Element {
     () => converting(),
     (running) => {
       if (!running) return;
+      setNow(Date.now());
       const t = setInterval(() => setNow(Date.now()), 1000);
       return () => clearInterval(t);
     },
@@ -176,7 +198,8 @@ function Sifter(): JSX.Element {
     const j = job();
     return j ? clock((j.ended ?? now()) - j.started) : "";
   };
-  const canStart = () => !!input() && ready() && !inputError() && !converting();
+  const pageErr = () => pagesError(runOptions().pages);
+  const canStart = () => !!input() && ready() && !inputError() && !pageErr() && !converting();
   return (
     <div class="sifter">
       <Stages />
@@ -189,7 +212,9 @@ function Sifter(): JSX.Element {
               <button id="start-convert" class="btn primary lg" disabled={!canStart()} onClick={() => void startConvert()}>
                 <Icon name="play" size={14} /> Convert
               </button>
-              <span class="small muted">{!ready() ? "Finish the setup first" : !input() ? "Choose a PDF first" : describeInput()}</span>
+              <span class={["small", pageErr() ? "error-text" : "muted"]}>
+                {!ready() ? "Complete setup first" : !input() ? "Select a PDF or folder first" : pageErr() ?? describeInput()}
+              </span>
             </>
           }
         >
@@ -198,7 +223,7 @@ function Sifter(): JSX.Element {
           </button>
           <span class="clock">{elapsed()}</span>
           <span class="small muted">
-            {(job()?.files ?? 1) > 1 ? `file ${(job()?.fileIndex ?? 0) + 1} of ${job()?.files} · ` : ""}
+            {(job()?.files ?? 1) > 1 ? `File ${(job()?.fileIndex ?? 0) + 1} of ${job()?.files} · ` : ""}
             {Math.round((job()?.progress ?? 0) * 100)}%
           </span>
         </Show>
@@ -212,7 +237,7 @@ function outputPlace(): string {
   const o = runOptions().output;
   const i = inputInfo();
   if (o) return i?.kind === "pdf" ? joinPath(o, stem(i.name)) : o;
-  if (!i) return "Next to the PDF, in a folder of its name";
+  if (!i) return "Next to the PDF, in a matching subfolder";
   return i.kind === "pdf" ? joinPath(i.dir, stem(i.name)) : i.path;
 }
 
@@ -235,11 +260,11 @@ function cancelNote(j: Job): string {
   const written = j.results.filter((r) => !r.error).length;
   if (j.kind === "pdf") {
     return written
-      ? "Cancelled after the Markdown was written: it is complete."
-      : "Cancelled: nothing was written, and an earlier Markdown of this PDF is unchanged. The model servers have stopped.";
+      ? "Cancelled after the Markdown was written — the file is complete."
+      : "Cancelled. Nothing was written, and any existing Markdown for this PDF was left untouched. Model servers have stopped.";
   }
-  const kept = written ? `the ${plural(written, "file")} converted before it ${written === 1 ? "is" : "are"} complete; nothing else was written` : "nothing was written";
-  return `Cancelled: ${kept}. The model servers have stopped.`;
+  const kept = written ? `the ${plural(written, "file")} converted so far ${written === 1 ? "is" : "are"} complete; nothing else was written` : "nothing was written";
+  return `Cancelled. ${kept.charAt(0).toUpperCase()}${kept.slice(1)}. Model servers have stopped.`;
 }
 
 function MarkdownCard(): JSX.Element {
@@ -249,11 +274,21 @@ function MarkdownCard(): JSX.Element {
     return j()?.kind === "pdf" && r.length === 1 && !r[0].error ? r[0] : null;
   };
   const chooseOutput = async () => {
-    const p = await pickFolder("Where the Markdown goes");
+    const p = await pickFolder("Choose output folder");
     if (p) setRunOptions((o) => ({ ...o, output: p }));
   };
   const ghostCount = () => Math.max(1, Math.round((j()?.progress ?? 0) * GHOST.length));
   const stat = (k: string) => single()?.stats[k] ?? 0;
+  const idleSummary = () =>
+    `Includes images at ${settings()?.convert.image_dpi ?? 300} DPI${settings()?.convert.describer !== "off" ? ", figure descriptions," : ""} and a verification report`;
+  const subtitle = () => {
+    const cur = j();
+    if (!cur) return idleSummary();
+    if (cur.state === "running") return "Converting locally...";
+    if (cur.state === "cancelled") return "Conversion cancelled";
+    if (cur.state === "failed") return "Conversion failed";
+    return `Done in ${clock((cur.ended ?? cur.started) - cur.started)}${cur.results.length > 1 ? ` · ${plural(cur.results.filter((r) => !r.error).length, "file")} converted` : ""}${cur.skipped ? ` · ${cur.skipped} already up to date` : ""}`;
+  };
   return (
     <div class={["card result", { done: j()?.state === "done", failed: j()?.state === "failed" }]}>
       <span class="card-tag">Markdown</span>
@@ -268,11 +303,7 @@ function MarkdownCard(): JSX.Element {
           <div class="path ellipsis" title={outputPlace()}>
             {single() ? dirName(single()!.md ?? "") : outputPlace()}
           </div>
-          <div class="small muted">
-            <Show when={j()?.state === "done" && j()} fallback={`with its images at ${settings()?.convert.image_dpi ?? 300} DPI${settings()?.convert.describer !== "off" ? ", their descriptions" : ""} and a report of anything Sift could not verify`}>
-              {(d) => <>{`Done in ${clock((d().ended ?? d().started) - d().started)}${d().results.length > 1 ? ` · ${plural(d().results.filter((r) => !r.error).length, "file")} converted` : ""}${d().skipped ? ` · ${d().skipped} already up to date` : ""}`}</>}
-            </Show>
-          </div>
+          <div class="small muted">{subtitle()}</div>
         </div>
         <Show
           when={j() && !converting()}
@@ -282,14 +313,14 @@ function MarkdownCard(): JSX.Element {
                 Output folder...
               </button>
               <Show when={runOptions().output}>
-                <button class="btn sm icon ghost" title="Back to: next to the PDF" onClick={() => setRunOptions((o) => ({ ...o, output: "" }))}>
+                <button class="btn sm icon ghost" title="Reset to default (next to the PDF)" onClick={() => setRunOptions((o) => ({ ...o, output: "" }))}>
                   <Icon name="undo" size={14} />
                 </button>
               </Show>
             </Show>
           }
         >
-          <button class="btn sm icon ghost" title="Clear the result" onClick={clearJob}>
+          <button class="btn sm icon ghost" title="Clear result" onClick={clearJob}>
             <Icon name="x" size={14} />
           </button>
         </Show>
@@ -324,7 +355,7 @@ function MarkdownCard(): JSX.Element {
                 <>
                   <div class="row" style={{ "margin-top": "12px" }}>
                     <button class="btn primary" onClick={() => openPath(r().md ?? "")}>
-                      <Icon name="markdown" size={15} /> Open the Markdown
+                      <Icon name="markdown" size={15} /> Open Markdown
                     </button>
                     <button class="btn" onClick={() => revealPath(r().md ?? "")}>
                       <Icon name="folder" size={15} /> Show in folder
@@ -356,9 +387,12 @@ function MarkdownCard(): JSX.Element {
                       </div>
                       <div>
                         <div class="stat-label">Values fixed</div>
-                        <div class="stat-value" title="table values replaced by the exact value from the PDF's text">
+                        <div class="stat-value" title="Table values automatically corrected to match the PDF text layer">
                           {stat("table_values_corrected")}
                         </div>
+                        <Show when={stat("table_values_unresolved") > 0}>
+                          <div class="small warn-text mono">{stat("table_values_unresolved")} to review</div>
+                        </Show>
                       </div>
                     </div>
                   </div>
@@ -372,22 +406,27 @@ function MarkdownCard(): JSX.Element {
             {/* one PDF's error or cancellation is the callout above; a folder lists its files */}
             <Show when={cur().kind === "folder" && cur().results.length > 0}>
               <div class="file-list">
-                <For each={cur().results}>
+                <For each={cur().results} keyed={(r) => r.file}>
                   {(r) => (
                     <div class="item">
-                      <Icon name={r.error ? "alert" : "markdown"} size={14} class={r.cancelled ? "warn-text" : r.error ? "error-text" : "accent-text"} />
-                      <span class="ellipsis" style={{ flex: "1" }} title={r.error ?? r.md ?? r.file}>
-                        {r.md ? fileName(r.md) : fileName(r.file)}
-                        <Show when={r.error}>
-                          <span class={r.cancelled ? "warn-text" : "error-text"}> · {r.error}</span>
+                      <Icon name={r().error ? "alert" : "markdown"} size={14} class={r().cancelled ? "warn-text" : r().error ? "error-text" : "accent-text"} />
+                      <span class="ellipsis" style={{ flex: "1" }} title={r().error ?? r().md ?? r().file}>
+                        {r().md ? fileName(r().md!) : fileName(r().file)}
+                        <Show when={r().error}>
+                          <span class={r().cancelled ? "warn-text" : "error-text"}> · {r().error}</span>
                         </Show>
                       </span>
-                      <Show when={r.md}>
-                        <span class="muted small mono">{seconds(r.seconds)}</span>
-                        <button class="btn sm ghost icon" title="Open" onClick={() => openPath(r.md ?? "")}>
+                      <Show when={r().md}>
+                        <span class="muted small mono">{seconds(r().seconds)}</span>
+                        <Show when={r().report}>
+                          <button class="btn sm ghost icon" title="Open report" onClick={() => openPath(r().report ?? "")}>
+                            <Icon name="report" size={13} />
+                          </button>
+                        </Show>
+                        <button class="btn sm ghost icon" title="Open Markdown" onClick={() => openPath(r().md ?? "")}>
                           <Icon name="external" size={13} />
                         </button>
-                        <button class="btn sm ghost icon" title="Show in folder" onClick={() => revealPath(r.md ?? "")}>
+                        <button class="btn sm ghost icon" title="Show in folder" onClick={() => revealPath(r().md ?? "")}>
                           <Icon name="folder" size={13} />
                         </button>
                       </Show>
@@ -406,21 +445,26 @@ function MarkdownCard(): JSX.Element {
 function Options(): JSX.Element {
   const s = () => settings();
   const off = () => !s() || converting();
+  const dpis = () => {
+    const cur = s()?.convert.image_dpi ?? 300;
+    const base = [150, 200, 300, 400, 600];
+    return base.includes(cur) ? base : [...base, cur].sort((a, b) => a - b);
+  };
   return (
-    <Group title="Options" aside={<span class="small muted">saved</span>}>
+    <Group title="Options" aside={<span class="small muted">Saved</span>}>
       <Setting title="Image descriptions" desc="Gemma describes every figure">
         <Toggle label="Image descriptions" disabled={off()} checked={s()?.convert.describer !== "off"} onChange={(v) => saveSetting("convert", "describer", v ? "gemma" : "off")} />
       </Setting>
-      <Setting title="LLM pass" desc="Gemma checks heading levels, split tables and formulas">
+      <Setting title="LLM pass" desc="Gemma refines heading levels, split tables, and formulas">
         <Toggle label="LLM pass" disabled={off()} checked={s()?.llm.enabled ?? true} onChange={(v) => saveSetting("llm", "enabled", v)} />
       </Setting>
-      <Setting title="Scanned PDF" desc="surya reads every page, ignoring the text layer">
+      <Setting title="Scanned PDF" desc="Surya reads every page via OCR, ignoring the text layer">
         <Toggle label="Scanned PDF" disabled={off()} checked={s()?.convert.mode === "full-ocr"} onChange={(v) => saveSetting("convert", "mode", v ? "full-ocr" : "hybrid")} />
       </Setting>
-      <Setting title="Keep page headers" desc="Running headers and footers stay">
+      <Setting title="Keep page headers" desc="Keep running page headers and footers in the output">
         <Toggle label="Keep page headers" disabled={off()} checked={s()?.convert.keep_headers ?? false} onChange={(v) => saveSetting("convert", "keep_headers", v)} />
       </Setting>
-      <Setting title="Tables" desc={s()?.convert.tables === "markdown" ? "Always pipe tables" : "HTML only where cells merge"}>
+      <Setting title="Tables" desc={s()?.convert.tables === "markdown" ? "Always use Markdown pipe tables" : "Use HTML tables only for merged cells"}>
         <Seg
           label="Tables"
           disabled={off()}
@@ -432,12 +476,18 @@ function Options(): JSX.Element {
           onChange={(v) => saveSetting("convert", "tables", v)}
         />
       </Setting>
-      <Setting title="Image resolution" desc="DPI of the extracted figures">
-        <select class="input" disabled={off()} onChange={(e) => saveSetting("convert", "image_dpi", Number(e.currentTarget.value))}>
-          <For each={[150, 200, 300, 400, 600]}>
+      <Setting title="Image resolution" desc="Resolution (DPI) for extracted figure images">
+        <select
+          class="input"
+          aria-label="Image resolution"
+          disabled={off()}
+          value={String(s()?.convert.image_dpi ?? 300)}
+          onChange={(e) => saveSetting("convert", "image_dpi", Number(e.currentTarget.value))}
+        >
+          <For each={dpis()}>
             {(d) => (
-              <option value={String(d)} selected={(s()?.convert.image_dpi ?? 300) === d}>
-                {d}
+              <option value={String(d)}>
+                {d} DPI
               </option>
             )}
           </For>
@@ -449,9 +499,10 @@ function Options(): JSX.Element {
 
 function ThisRun(): JSX.Element {
   const folder = () => inputInfo()?.kind === "folder";
+  const pageErr = () => pagesError(runOptions().pages);
   return (
     <Group title="This run">
-      <Setting title="Pages" desc="e.g. 1-5, 137 (empty: all)">
+      <Setting title="Pages" desc={pageErr() ? <span class="error-text">{pageErr()}</span> : "e.g. 1-5, 137 (leave blank for all)"}>
         <input
           class="input mono"
           style={{ width: "96px" }}
@@ -465,11 +516,11 @@ function ThisRun(): JSX.Element {
           }}
         />
       </Setting>
-      <Setting title="Subfolders" desc="Mirrored in the output" disabled={!folder()}>
-        <Toggle label="Subfolders" disabled={!folder() || converting()} checked={runOptions().recursive} onChange={(v) => setRunOptions((o) => ({ ...o, recursive: v }))} />
+      <Setting title="Include subfolders" desc="Mirror subfolder structure in output" disabled={!folder()}>
+        <Toggle label="Include subfolders" disabled={!folder() || converting()} checked={runOptions().recursive} onChange={(v) => setRunOptions((o) => ({ ...o, recursive: v }))} />
       </Setting>
-      <Setting title="Convert again" desc="Even Markdown that is up to date" disabled={!folder()}>
-        <Toggle label="Convert again" disabled={!folder() || converting()} checked={runOptions().force} onChange={(v) => setRunOptions((o) => ({ ...o, force: v }))} />
+      <Setting title="Reconvert existing" desc="Overwrite Markdown even if already up to date" disabled={!folder()}>
+        <Toggle label="Reconvert existing" disabled={!folder() || converting()} checked={runOptions().force} onChange={(v) => setRunOptions((o) => ({ ...o, force: v }))} />
       </Setting>
     </Group>
   );
@@ -478,13 +529,13 @@ function ThisRun(): JSX.Element {
 export default function Convert(): JSX.Element {
   return (
     <div class="page">
-      <PageHead title="Convert" desc="PDFs to Markdown, with their images, descriptions and a report. Everything runs on this computer." />
+      <PageHead title="Convert" desc="Convert PDFs to Markdown with extracted images, descriptions, and a verification report. Everything runs locally." />
       <Show when={!ready()}>
         <Callout
           kind="warn"
           action={
             <button class="btn sm primary" onClick={() => setPage("setup")}>
-              Finish the setup
+              Complete setup
             </button>
           }
         >

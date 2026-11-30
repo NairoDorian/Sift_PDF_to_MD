@@ -1,13 +1,12 @@
 # Settings
 
 One file, `settings.toml`, shared by the window and the command line:
-`%APPDATA%\com.nairodorian.sift\settings.toml`, or `Data\settings.toml` next to `sift.exe` when a
-file named `portable` sits beside it. `sift config path` prints where it is, `sift config show`
-prints it, `sift config set <section.key> <value>` changes one key. The window writes the same
-file, each key from one page: Convert (`[convert]` `mode`, `image_dpi`, `tables`, `keep_headers`,
-`describer`, `[llm] enabled`), Engine (`[folders] engine_dir`, `[engine]`), Models (`[folders]
-models_dir`), Settings (`[scheduler] models`). The theme and motion are the window's own (kept in
-its web storage, not in this file).
+- Windows: `%APPDATA%\com.nairodorian.sift\settings.toml`
+- Linux: `$XDG_CONFIG_HOME/com.nairodorian.sift/settings.toml` (or `~/.config/com.nairodorian.sift/settings.toml`)
+- macOS: `~/Library/Application Support/com.nairodorian.sift/settings.toml`
+- Portable mode (any OS): `Data/settings.toml` next to the executable when a file named `portable` sits beside it.
+
+`sift config path` prints where it is, `sift config show` prints it, `sift config set <section.key> <value>` changes one key. The window writes the same file, each key from one page: Convert (`[convert]` `mode`, `image_dpi`, `tables`, `keep_headers`, `describer`, `[llm] enabled`), Engine (`[folders] engine_dir`, `[engine]`), Models (`[folders] models_dir`), Settings (`[scheduler] models`). The theme and motion are the window's own (kept in its web storage, not in this file).
 
 **Priority:** command-line flags > environment (`SIFT_<SECTION>_<KEY>`, e.g. `SIFT_SURYA_PARALLEL=6`)
 > a `--config <file>` given to `sift convert` (any older `sift.toml` works as is) > the settings
@@ -20,14 +19,14 @@ check|update` and `sift models download|check` (and their buttons) do.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `engine_dir` | empty | Where the llama.cpp builds go (`b12368-cuda-13.5\`, `current.txt`, `previous.txt`). Chosen by the user: onboarding, Settings, the Engine page, `sift engine folder <path>`, `sift setup --engine-dir`. Nothing is installed while it is empty. |
-| `models_dir` | empty | Where the models go (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`). Chosen the same way (`sift models folder <path>`, `sift setup --models-dir`). |
+| `engine_dir` | empty | Where the llama.cpp builds go (`b12368-cuda-13.5\`, `current.txt`, `previous.txt`). Chosen by the user: Setup, the Engine page, `sift engine folder <path>`, `sift setup --engine-dir`. Nothing is installed while it is empty. |
+| `models_dir` | empty | Where the models go (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`). Chosen the same way (Setup, the Models page, `sift models folder <path>`, `sift setup --models-dir`). |
 
 ## [engine]
 
 | Key | Default | Meaning |
 |---|---|---|
-| `backend` | `"cuda-13.5"` | Which official llama.cpp build to install: `cuda-13.5`, a newer `cuda-X.Y` when official builds move to it (the update check says so), `vulkan`, `cpu`, or `auto` (the newest CUDA build the NVIDIA driver supports, else Vulkan, else CPU). Sift never changes it on its own. |
+| `backend` | `"cuda-13.5"` (Windows), `"auto"` (Linux), `"metal"` (macOS) | Which official llama.cpp build to install: `cuda-13.5`, a newer `cuda-X.Y` when official builds move to it (the update check says so), `metal` (macOS), `vulkan`, `cpu`, or `auto` (the newest CUDA build the NVIDIA driver supports, else Metal/Vulkan/CPU). Sift never changes it on its own. |
 | `check_at_startup` | `false` | Read GitHub's release list when the window opens and show a dot on the Engine menu when a newer build exists. Never downloads. Asked in onboarding. |
 | `include_cudart` | `"auto"` | `auto`: the CUDA runtime comes from an installed CUDA 13 toolkit when one is found, otherwise llama.cpp's `cudart` package is downloaded with the build. `always`: always download it. |
 

@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import { commands } from "../lib/api";
-import { openPath, overview, pickFolder, refresh } from "../lib/store";
+import { anyModelDownloading, converting, engineBusy, openPath, overview, pickFolder, refresh } from "../lib/store";
 import { Icon } from "./Icon";
 
 /* The building blocks of every page, after ZER0's components/ui (SettingsGroup, SettingContainer,
@@ -118,18 +118,24 @@ export function Callout(props: { kind?: "info" | "warn" | "error"; children: JSX
 export function ConfirmButton(props: { label: string; confirm: string; onConfirm: () => void; disabled?: boolean }): JSX.Element {
   const [armed, setArmed] = createSignal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const disarm = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    setArmed(false);
+  };
+  onCleanup(disarm);
   const click = () => {
     if (!armed()) {
       setArmed(true);
-      timer = setTimeout(() => setArmed(false), 4000);
+      clearTimeout(timer);
+      timer = setTimeout(disarm, 4000);
       return;
     }
-    clearTimeout(timer);
-    setArmed(false);
+    disarm();
     props.onConfirm();
   };
   return (
-    <button class={["btn sm danger", { armed: armed() }]} disabled={props.disabled} onClick={click} onBlur={() => setArmed(false)}>
+    <button class={["btn sm danger", { armed: armed() }]} disabled={props.disabled} onClick={click} onBlur={disarm}>
       <Icon name={armed() ? "alert" : "trash"} size={13} /> {armed() ? props.confirm : props.label}
     </button>
   );
@@ -145,13 +151,14 @@ export function ServerDot(props: { state?: string }): JSX.Element {
  * and in the first-run steps. */
 export function FolderSetting(props: { kind: "engine" | "models"; title: string; desc?: string }): JSX.Element {
   const current = () => (props.kind === "engine" ? overview()?.engine_dir : overview()?.models_dir) ?? "";
+  const busy = () => converting() || engineBusy() || (props.kind === "models" && anyModelDownloading());
   const [pending, setPending] = createSignal<string | null>(null);
   const [message, setMessage] = createSignal("");
   const apply = async (path: string, moveFiles: boolean) => {
     setPending(null);
     try {
       const r = await commands.setFolder(props.kind, path, moveFiles);
-      setMessage(r.moved.length ? `Moved ${r.moved.length} item(s) from ${r.old}; the old folder was kept.` : "");
+      setMessage(r.moved.length ? `Moved ${r.moved.length} item(s) from ${r.old}; the previous folder was kept.` : "");
     } catch (err) {
       setMessage(String(err));
     }
@@ -159,7 +166,7 @@ export function FolderSetting(props: { kind: "engine" | "models"; title: string;
   };
   const choose = async () => {
     const p = await pickFolder(props.title);
-    if (!p) return;
+    if (!p || p === current()) return;
     if (current()) setPending(p);
     else await apply(p, false);
   };
@@ -172,27 +179,27 @@ export function FolderSetting(props: { kind: "engine" | "models"; title: string;
             <Show when={props.desc}>
               <div>{props.desc}</div>
             </Show>
-            <div class="path">{current() || "Not chosen yet"}</div>
+            <div class="path">{current() || "Not selected yet"}</div>
           </>
         }
       >
-        <button class={["btn sm", { primary: !current() }]} onClick={choose}>
+        <button class={["btn sm", { primary: !current() }]} disabled={busy()} onClick={choose}>
           {current() ? "Change..." : "Choose..."}
         </button>
         <Show when={current()}>
-          <button class="btn sm icon ghost" title="Open in Explorer" onClick={() => openPath(current())}>
+          <button class="btn sm icon ghost" title="Open folder" onClick={() => openPath(current())}>
             <Icon name="external" size={14} />
           </button>
         </Show>
       </Setting>
       <Show when={pending()}>
         {(p) => (
-          <Setting title="Move what is in the current folder there?" desc={<span class="path">{p()}</span>}>
-            <button class="btn sm primary" onClick={() => apply(p(), true)}>
-              Move the files
+          <Setting title="Move existing files to the new folder?" desc={<span class="path">{p()}</span>}>
+            <button class="btn sm primary" disabled={busy()} onClick={() => apply(p(), true)}>
+              Move files
             </button>
-            <button class="btn sm" onClick={() => apply(p(), false)}>
-              Use it as it is
+            <button class="btn sm" disabled={busy()} onClick={() => apply(p(), false)}>
+              Use as-is
             </button>
             <button class="btn sm ghost" onClick={() => setPending(null)}>
               Cancel

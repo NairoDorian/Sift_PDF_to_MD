@@ -25,11 +25,11 @@ export default function SettingsPage(): JSX.Element {
   const file = () => overview()?.settings_file ?? "";
   return (
     <div class="page">
-      <PageHead title="Settings" desc="Saved in one settings file, shared with the command line (sift config show)." />
+      <PageHead title="Settings" desc="Stored in a single settings file shared with the command line (sift config show)." />
 
       <div class="two-col">
         <Group title="Appearance">
-          <Setting title="Theme" desc="System follows Windows">
+          <Setting title="Theme" desc="Follows your operating system theme">
             <Seg<Theme>
               label="Theme"
               value={theme()}
@@ -46,11 +46,11 @@ export default function SettingsPage(): JSX.Element {
             desc={
               motion() === "system"
                 ? systemReducesMotion()
-                  ? "Windows' animation effects are off: the sieve moves gently"
+                  ? "System reduced motion is enabled: the sieve moves gently"
                   : "The sieve shakes and pours while Sift works"
                 : motion() === "on"
-                  ? "Every animation plays"
-                  : "Nothing moves"
+                  ? "Play all animations"
+                  : "Disable animations"
             }
           >
             <Seg<Motion>
@@ -68,15 +68,15 @@ export default function SettingsPage(): JSX.Element {
 
         <Group title="Graphics memory">
           <Setting
-            title="Run the two models"
+            title="Model scheduling"
             desc={
               settings()?.scheduler.models === "together"
-                ? "Both at once: faster when the GPU has about 6.3 GB free"
-                : "surya first, then Gemma: less memory, faster on 8 GB"
+                ? "Run both models at once (recommended with >6.3 GB free VRAM)"
+                : "Run Surya first, then Gemma (uses less memory; faster on 8 GB GPUs)"
             }
           >
             <Seg
-              label="Run the two models"
+              label="Model scheduling"
               value={settings()?.scheduler.models === "together" ? "together" : "sequential"}
               options={[
                 { value: "sequential", label: "One by one" },
@@ -88,13 +88,13 @@ export default function SettingsPage(): JSX.Element {
         </Group>
       </div>
 
-      <Group title="Where things are">
-        <Setting compact title="Engine folder" desc={<span class="path">{overview()?.engine_dir || "not chosen yet"}</span>}>
+      <Group title="Storage locations">
+        <Setting compact title="Engine folder" desc={<span class="path">{overview()?.engine_dir || "Not selected yet"}</span>}>
           <button class="btn sm ghost" onClick={() => setPage("engine")}>
             Engine page <Icon name="expand" size={12} />
           </button>
         </Setting>
-        <Setting compact title="Models folder" desc={<span class="path">{overview()?.models_dir || "not chosen yet"}</span>}>
+        <Setting compact title="Models folder" desc={<span class="path">{overview()?.models_dir || "Not selected yet"}</span>}>
           <button class="btn sm ghost" onClick={() => setPage("models")}>
             Models page <Icon name="expand" size={12} />
           </button>
@@ -111,7 +111,7 @@ export default function SettingsPage(): JSX.Element {
       </Group>
 
       <p class="small muted">
-        Every other key (surya's and Gemma's server slots, sampling, the LLM pass's parts) keeps its measured default and is described in docs/settings.md; change one with{" "}
+        Advanced settings (server slots, sampling parameters, and individual LLM pass toggles) use tested defaults documented in docs/settings.md and can be changed via{" "}
         <code>sift config set &lt;section.key&gt; &lt;value&gt;</code>.
       </p>
     </div>

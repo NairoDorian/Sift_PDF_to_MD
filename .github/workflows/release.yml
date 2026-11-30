@@ -1,17 +1,23 @@
-# Release: builds the Windows installer and attaches it to a DRAFT release named after the version
-# in app/src-tauri/tauri.conf.json. Manual only (Actions > Release > Run workflow): nothing is
-# published until the draft is reviewed and published by hand on GitHub.
+# Release: builds the Windows (NSIS .exe), Linux (.deb + .AppImage), and macOS (Apple Silicon .dmg)
+# installers and attaches them with their SHA-256 checksums to a GitHub release named after the
+# version in app/src-tauri/tauri.conf.json. Manual only (Actions > Release > Run workflow).
+# By default it creates a draft release; set `publish` to true to publish immediately.
 #
-# The installer holds sift-app.exe (the window; with a subcommand it is the command line), sift.exe
-# (the command line), pdfium.dll (chromium/7891, the build the golden test expects, with its
-# licenses), prompts/ and catalog/. llama.cpp and the models are never bundled: Sift downloads them
-# into the folders the user chooses on first run.
+# Each installer holds the app, the `sift` command line, PDFium (chromium/7891, the build the
+# golden test expects, with its licenses), prompts/ and catalog/. llama.cpp and the models are
+# never bundled: Sift downloads them into the folders the user chooses on first run.
 #
-# The layout model runs on the CPU in this build (the GPU build needs the CUDA toolkit:
-# scripts/build-cuda.cmd).
+# The layout model runs on the CPU in the release builds (the Windows GPU layout build needs the
+# CUDA 13.4 toolkit: scripts/build-cuda.cmd).
 name: Release
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish release immediately (leave unchecked for a draft)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -41,6 +47,142 @@ jobs:
         working-directory: app
         run: bun install --frozen-lockfile
 
+      - name: Build Windows installer
+        working-directory: app
+        run: bun x tauri build --config src-tauri/tauri.release.conf.json
+
+      - name: Stage Windows artifacts
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts
+          for f in target/release/bundle/nsis/*-setup.exe; do
+            cp "$f" dist-artifacts/
+          done
+          (cd dist-artifacts && for f in *-setup.exe; do sha256sum "$f" > "$f.sha256"; done)
+          ls -la dist-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist-artifacts/*
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            pkg-config
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: pdfium chromium/7891 (pdfium-binaries)
+        shell: bash
+        run: |
+          tmp="$RUNNER_TEMP/pdfium"
+          mkdir -p runtime/pdfium "$tmp"
+          curl -fsSL -o "$tmp/pdfium.tgz" "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7891/pdfium-linux-x64.tgz"
+          echo "e21257c643592dc8eaf284f5f54cd7eca5e1694ff35a5b2158a351931bea107f  $tmp/pdfium.tgz" | sha256sum -c -
+          tar -xzf "$tmp/pdfium.tgz" -C "$tmp"
+          cp "$tmp/lib/libpdfium.so" "$tmp/LICENSE" runtime/pdfium/
+          cp -r "$tmp/licenses" runtime/pdfium/
+
+      - name: Window packages
+        working-directory: app
+        run: bun install --frozen-lockfile
+
+      - name: Build Linux packages
+        working-directory: app
+        env:
+          NO_STRIP: "true"
+        run: bun x tauri build --config src-tauri/tauri.release.linux.conf.json
+
+      - name: Stage Linux artifacts
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts
+          shopt -s nullglob
+          for f in target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage; do
+            cp "$f" dist-artifacts/
+          done
+          (cd dist-artifacts && for f in *.deb *.AppImage; do sha256sum "$f" > "$f.sha256"; done)
+          ls -la dist-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist-artifacts/*
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: pdfium chromium/7891 (pdfium-binaries)
+        shell: bash
+        run: |
+          tmp="$RUNNER_TEMP/pdfium"
+          mkdir -p runtime/pdfium "$tmp"
+          curl -fsSL -o "$tmp/pdfium.tgz" "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7891/pdfium-mac-arm64.tgz"
+          echo "95d44263629eb8d0f6a619d5443da1ed449d4f916b26f4df1878ad4d5a64b0fc  $tmp/pdfium.tgz" | shasum -a 256 -c -
+          tar -xzf "$tmp/pdfium.tgz" -C "$tmp"
+          cp "$tmp/lib/libpdfium.dylib" "$tmp/LICENSE" runtime/pdfium/
+          cp -r "$tmp/licenses" runtime/pdfium/
+
+      - name: Window packages
+        working-directory: app
+        run: bun install --frozen-lockfile
+
+      - name: Build macOS installer
+        working-directory: app
+        run: bun x tauri build --config src-tauri/tauri.release.macos.conf.json
+
+      - name: Stage macOS artifacts
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts
+          shopt -s nullglob
+          for f in target/release/bundle/dmg/*.dmg; do
+            cp "$f" dist-artifacts/
+          done
+          (cd dist-artifacts && for f in *.dmg; do shasum -a 256 "$f" > "$f.sha256"; done)
+          ls -la dist-artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist-artifacts/*
+
+  release:
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
       - name: Version
         id: version
         shell: bash
@@ -49,18 +191,21 @@ jobs:
           echo "version $v"
           echo "v=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Build the installer
-        working-directory: app
-        run: bun x tauri build --config src-tauri/tauri.release.conf.json
-
-      - name: Draft release
+      - name: Create release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           v="${{ steps.version.outputs.v }}"
-          exe=$(ls target/release/bundle/nsis/*-setup.exe | head -1)
-          (cd "$(dirname "$exe")" && sha256sum "$(basename "$exe")" > "$(basename "$exe").sha256")
-          notes="$(cygpath -u "$RUNNER_TEMP")/notes.md"
-          awk -v v="$v" '/^## /{p = index($0, v) > 0} p' CHANGELOG.md > "$notes"
-          gh release create "v$v" "$exe" "$exe.sha256" --draft --prerelease --target "$GITHUB_SHA" --title "Sift $v" --notes-file "$notes"
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v v="$v" '/^## /{p = ($2 == v)} p' CHANGELOG.md > "$notes"
+          flags=()
+          if [ "$PUBLISH" != "true" ]; then
+            flags+=(--draft)
+          fi
+          if [[ "$v" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          ls -la dist-artifacts
+          gh release create "v$v" dist-artifacts/* "${flags[@]}" --target "$GITHUB_SHA" --title "Sift $v" --notes-file "$notes"
