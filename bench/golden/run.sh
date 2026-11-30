@@ -39,7 +39,9 @@ for v in "${VARIANTS[@]}"; do
   echo "== golden: $v"
   while IFS='|' read -r stem rel; do
     { [ -z "$stem" ] || [[ "$stem" == \#* ]]; } && continue
-    "$BIN" convert "$PDFS/$rel" -o "$OUT/$v" --replay "$G/answers" --replay-only --layout-from "$G/layout" "${extra[@]}" 2>&1 \
+    # The golden answer store was captured with Gemma 4 E4B (Q4); pass --gemma e4b explicitly
+    # so the 14/14 byte-identical pipeline guard stays exact while new installs default to E2B (Q4).
+    "$BIN" convert "$PDFS/$rel" -o "$OUT/$v" --gemma e4b --replay "$G/answers" --replay-only --layout-from "$G/layout" "${extra[@]}" 2>&1 \
       | grep -E "FAILED|panicked|not in the answer|rror" | head -3
   done < "$G/pdfs.txt"
   uv run --no-project python -I "$HERE/compare.py" "$G/expected/$v" "$OUT/$v" || rc=1

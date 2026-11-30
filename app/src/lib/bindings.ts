@@ -134,6 +134,7 @@ export type AboutInfo_Deserialize = {
 	lane: string,
 	target: string,
 	install_mode: string,
+	release_key_id: string,
 	settings: string,
 	exe_dir: string,
 	gpus: Gpu[],
@@ -149,6 +150,7 @@ export type AboutInfo_Serialize = {
 	lane: string,
 	target: string,
 	install_mode: string,
+	release_key_id: string,
 	settings: string,
 	exe_dir: string,
 	gpus: Gpu[],
@@ -687,6 +689,7 @@ export type InstallStatus_Deserialize = {
 	install_dir: string,
 	staged_version?: string | null,
 	previous_version?: string | null,
+	release_key_id: string,
 };
 
 export type InstallStatus_Serialize = {
@@ -703,6 +706,7 @@ export type InstallStatus_Serialize = {
 	install_dir: string,
 	staged_version: string | null,
 	previous_version: string | null,
+	release_key_id: string,
 };
 
 export type Llm = Llm_Serialize | Llm_Deserialize;
@@ -996,6 +1000,8 @@ export type UpdateCheck_Deserialize = {
 	asset_file?: string | null,
 	asset_url?: string | null,
 	asset_sha256?: string | null,
+	asset_signature?: string | null,
+	release_key_id: string,
 	download_size: number,
 	update_available: boolean,
 	can_self_update: boolean,
@@ -1016,6 +1022,8 @@ export type UpdateCheck_Serialize = {
 	asset_file: string | null,
 	asset_url: string | null,
 	asset_sha256: string | null,
+	asset_signature: string | null,
+	release_key_id: string,
 	download_size: number,
 	update_available: boolean,
 	can_self_update: boolean,

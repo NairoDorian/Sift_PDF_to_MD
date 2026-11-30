@@ -53,8 +53,8 @@ export default function Models(): JSX.Element {
           title="Active Gemma model (Q4)"
           desc={
             gemmaModel() === "e2b"
-              ? "Gemma 4 E2B (UD-Q4_K_XL, ~3.7 GB) — lighter and faster, uses less VRAM while keeping Q4 quantization."
-              : "Gemma 4 E4B (UD-Q4_K_XL, ~5.3 GB) — default, highest accuracy for figure descriptions and the LLM pass."
+              ? "Gemma 4 E2B (UD-Q4_K_XL, ~3.7 GB) — default, lighter and faster with lower VRAM usage while keeping Q4 quantization."
+              : "Gemma 4 E4B (UD-Q4_K_XL, ~5.3 GB) — optional higher-accuracy variant for figure descriptions and the LLM pass."
           }
         >
           <Seg<GemmaModel>
@@ -62,8 +62,8 @@ export default function Models(): JSX.Element {
             disabled={converting()}
             value={gemmaModel()}
             options={[
-              { value: "e4b", label: "E4B (Q4)", title: "Gemma 4 E4B QAT UD-Q4_K_XL (~5.3 GB, default)" },
-              { value: "e2b", label: "E2B (Q4)", title: "Gemma 4 E2B QAT UD-Q4_K_XL (~3.7 GB, lighter and faster)" },
+              { value: "e2b", label: "E2B (Q4)", title: "Gemma 4 E2B QAT UD-Q4_K_XL (~3.7 GB, default)" },
+              { value: "e4b", label: "E4B (Q4)", title: "Gemma 4 E4B QAT UD-Q4_K_XL (~5.3 GB, higher accuracy)" },
             ]}
             onChange={(v) => void saveSetting("gemma", "model", v)}
           />

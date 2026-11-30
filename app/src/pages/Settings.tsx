@@ -70,7 +70,7 @@ export default function SettingsPage(): JSX.Element {
   const progressLabel = () => {
     const p = appUpdateProgress();
     if (!p) return "";
-    if (p.phase === "verifying") return "Verifying SHA-256 checksum...";
+    if (p.phase === "verifying") return "Verifying SHA-256 & Minisign signature...";
     if (p.phase === "extracting") return "Extracting verified archive...";
     return "Downloading update";
   };
@@ -141,7 +141,7 @@ export default function SettingsPage(): JSX.Element {
             >
               {(v) => (
                 <span class="ok-text">
-                  v{v()} verified (SHA-256) and ready — restart swaps in ~0.3 s with automatic 15 s crash rollback.
+                  v{v()} verified (SHA-256 + Minisign) and ready — restart swaps in ~0.3 s with automatic 15 s crash rollback.
                 </span>
               )}
             </Show>

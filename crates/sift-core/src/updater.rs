@@ -1,12 +1,14 @@
-//! In-app self-updater and per-user installer for Sift (zero extra dependencies).
+//! In-app self-updater and per-user installer for Sift (with Minisign Ed25519 signature checks).
 //!
 //! Lifecycle:
 //! 1. `check` reads `sift-release.json` from the newest matching GitHub release on the selected
 //!    lane (`release` for official Semantic Versioning releases, or `dev` for preview/dev builds),
-//!    falling back to the GitHub Releases API + `.sha256` sidecars or Atom feed.
+//!    falling back to the GitHub Releases API + `.sha256`/`.minisig` sidecars or Atom feed.
 //! 2. `stage` downloads the platform portable zip into `<updates_dir>/downloads`, verifies its
-//!    SHA-256 while streaming, enforces same-lane downgrade protection, and extracts with
-//!    zip-slip guards into `<updates_dir>/staged/<version>/`.
+//!    SHA-256 while streaming AND verifies its Minisign (Ed25519) cryptographic signature against
+//!    the embedded release public key (enforcing filename & version binding in the signed trusted
+//!    comment), enforces same-lane downgrade protection, and extracts with zip-slip guards into
+//!    `<updates_dir>/staged/<version>/`.
 //! 3. `helper_copy` copies `sift.exe` (or `sift-app.exe`) outside the install folder so no running
 //!    file locks the install directory during replacement.
 //! 4. `apply` waits for the closing app (verifying PID + OS process creation time so a recycled PID
@@ -36,6 +38,87 @@ pub const OUTCOME_FILE: &str = "last-update.toml";
 pub const SESSION_FILE: &str = "session.toml";
 pub const START_WATCH: Duration = Duration::from_secs(15);
 pub const EXIT_WAIT: Duration = Duration::from_secs(60);
+
+/// Embedded Minisign (Ed25519) release public key used to verify every downloaded update archive.
+pub const RELEASE_PUBLIC_KEY: &str = include_str!("../release-key.pub");
+
+/// Short hex key ID of the embedded Minisign release public key (e.g. `AC1428C2C05F94EE`).
+pub fn release_key_id() -> String {
+    RELEASE_PUBLIC_KEY
+        .lines()
+        .next()
+        .and_then(|l| l.rsplit(' ').next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("unknown")
+        .to_string()
+}
+
+/// Metadata recovered from a cryptographically verified Minisign trusted comment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SignedFacts {
+    pub file: String,
+    pub version: String,
+    pub lane: String,
+    pub commit: String,
+    pub time: u64,
+}
+
+fn active_public_key() -> Result<String> {
+    let has_url_override = std::env::var_os("SIFT_UPDATE_URL").is_some_and(|v| !v.is_empty());
+    if has_url_override
+        && let Ok(raw) = std::env::var("SIFT_RELEASE_PUBKEY")
+        && !raw.trim().is_empty()
+    {
+        let trimmed = raw.trim();
+        let p = Path::new(trimmed);
+        if p.is_file() {
+            return std::fs::read_to_string(p)
+                .with_context(|| format!("reading SIFT_RELEASE_PUBKEY from {}", p.display()));
+        }
+        return Ok(trimmed.to_string());
+    }
+    Ok(RELEASE_PUBLIC_KEY.to_string())
+}
+
+/// Verify `bytes` against a Minisign Ed25519 signature (`sig_text`) using `pub_text`, and require
+/// the signed trusted comment to bind `file:<expected_file>`.
+pub fn verify_minisign_with(bytes: &[u8], sig_text: &str, pub_text: &str, expected_file: &str) -> Result<SignedFacts> {
+    let pk = minisign_verify::PublicKey::decode(pub_text.trim())
+        .map_err(|e| anyhow!("invalid release signing public key: {e}"))?;
+    let sig =
+        minisign_verify::Signature::decode(sig_text.trim()).map_err(|e| anyhow!("invalid Minisign signature: {e}"))?;
+    pk.verify(bytes, &sig, false).map_err(|e| anyhow!("Minisign Ed25519 signature verification failed: {e}"))?;
+
+    let mut file = String::new();
+    let mut version = String::new();
+    let mut lane = String::new();
+    let mut commit = String::new();
+    let mut time = 0u64;
+    for tok in sig.trusted_comment().split_whitespace() {
+        if let Some((k, v)) = tok.split_once(':') {
+            match k {
+                "file" => file = v.to_string(),
+                "version" => version = v.to_string(),
+                "lane" => lane = v.to_string(),
+                "commit" => commit = v.to_string(),
+                "time" => time = v.parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    if file != expected_file {
+        bail!("Minisign signature is bound to file {file:?}, expected {expected_file:?}");
+    }
+    Ok(SignedFacts { file, version, lane, commit, time })
+}
+
+/// Verify `bytes` against a Minisign Ed25519 signature using Sift's embedded release public key
+/// (or `SIFT_RELEASE_PUBKEY` when `SIFT_UPDATE_URL` is set for local sandbox testing).
+pub fn verify_minisign(bytes: &[u8], sig_text: &str, expected_file: &str) -> Result<SignedFacts> {
+    let pub_text = active_public_key()?;
+    verify_minisign_with(bytes, sig_text, &pub_text, expected_file)
+}
 
 const UA: &str = "sift-app-updater";
 const RETRY_DELAYS_MS: [u64; 3] = [200, 500, 1200];
@@ -79,6 +162,7 @@ pub struct InstallStatus {
     pub install_dir: String,
     pub staged_version: Option<String>,
     pub previous_version: Option<String>,
+    pub release_key_id: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -88,6 +172,8 @@ pub struct ReleaseAsset {
     pub url: String,
     pub size: u64,
     pub sha256: String,
+    #[serde(default)]
+    pub signature: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -134,6 +220,8 @@ pub struct UpdateCheck {
     pub asset_file: Option<String>,
     pub asset_url: Option<String>,
     pub asset_sha256: Option<String>,
+    pub asset_signature: Option<String>,
+    pub release_key_id: String,
     pub download_size: u64,
     pub update_available: bool,
     pub can_self_update: bool,
@@ -381,6 +469,7 @@ pub fn install_status() -> InstallStatus {
         install_dir: install_dir.display().to_string(),
         staged_version: staged,
         previous_version: prev,
+        release_key_id: release_key_id(),
     }
 }
 
@@ -531,7 +620,7 @@ fn parse_sha256_sidecar(text: &str) -> Option<String> {
 
 fn classify_asset_target(name: &str) -> Option<&'static str> {
     let low = name.to_ascii_lowercase();
-    if low.ends_with(".sha256") || low == MANIFEST_ASSET {
+    if low.ends_with(".sha256") || low.ends_with(".minisig") || low == MANIFEST_ASSET {
         return None;
     }
     if low.ends_with("_win-x64.zip") || (low.contains("win") && low.ends_with(".zip")) {
@@ -588,11 +677,14 @@ fn synthesize_manifest_from_github(rel: &serde_json::Value) -> Result<ReleaseMan
 
     let raw_assets = rel["assets"].as_array().cloned().unwrap_or_default();
     let mut sha_urls = std::collections::HashMap::<String, String>::new();
+    let mut sig_urls = std::collections::HashMap::<String, String>::new();
     for a in &raw_assets {
-        if let (Some(name), Some(dl)) = (a["name"].as_str(), a["browser_download_url"].as_str())
-            && let Some(base) = name.strip_suffix(".sha256")
-        {
-            sha_urls.insert(base.to_string(), dl.to_string());
+        if let (Some(name), Some(dl)) = (a["name"].as_str(), a["browser_download_url"].as_str()) {
+            if let Some(base) = name.strip_suffix(".sha256") {
+                sha_urls.insert(base.to_string(), dl.to_string());
+            } else if let Some(base) = name.strip_suffix(".minisig") {
+                sig_urls.insert(base.to_string(), dl.to_string());
+            }
         }
     }
 
@@ -603,12 +695,19 @@ fn synthesize_manifest_from_github(rel: &serde_json::Value) -> Result<ReleaseMan
         let Some(target) = classify_asset_target(name) else { continue };
         let size = a["size"].as_u64().unwrap_or(0);
         let mut sha256 = String::new();
-        if preferred_targets().contains(&target)
-            && let Some(sha_url) = sha_urls.get(name)
-            && let Ok(text) = get_text_with_retry(sha_url, false)
-            && let Some(hash) = parse_sha256_sidecar(&text)
-        {
-            sha256 = hash;
+        let mut signature = String::new();
+        if preferred_targets().contains(&target) {
+            if let Some(sha_url) = sha_urls.get(name)
+                && let Ok(text) = get_text_with_retry(sha_url, false)
+                && let Some(hash) = parse_sha256_sidecar(&text)
+            {
+                sha256 = hash;
+            }
+            if let Some(sig_url) = sig_urls.get(name)
+                && let Ok(text) = get_text_with_retry(sig_url, false)
+            {
+                signature = text.trim().to_string();
+            }
         }
         assets.push(ReleaseAsset {
             target: target.to_string(),
@@ -616,6 +715,7 @@ fn synthesize_manifest_from_github(rel: &serde_json::Value) -> Result<ReleaseMan
             url: dl.to_string(),
             size,
             sha256,
+            signature,
         });
     }
 
@@ -711,7 +811,9 @@ pub fn check(configured_lane: &str) -> Result<UpdateCheck> {
         || (override_mode && cmp == Ordering::Equal && !manifest.commit.is_empty() && manifest.commit != status.commit);
 
     let can_self_update = status.can_self_update
-        && asset.as_ref().is_some_and(|a| a.target == "windows-x64-portable" && !a.sha256.is_empty());
+        && asset.as_ref().is_some_and(|a| {
+            a.target == "windows-x64-portable" && !a.sha256.is_empty() && !a.signature.trim().is_empty()
+        });
 
     let updates = updates_dir();
     let already_staged =
@@ -730,6 +832,8 @@ pub fn check(configured_lane: &str) -> Result<UpdateCheck> {
         asset_file: asset.as_ref().map(|a| a.file.clone()),
         asset_url: asset.as_ref().map(|a| a.url.clone()),
         asset_sha256: asset.as_ref().map(|a| a.sha256.clone()).filter(|s| !s.is_empty()),
+        asset_signature: asset.as_ref().map(|a| a.signature.trim().to_string()).filter(|s| !s.is_empty()),
+        release_key_id: release_key_id(),
         download_size: asset.as_ref().map(|a| a.size).unwrap_or(0),
         update_available,
         can_self_update,
@@ -880,6 +984,12 @@ pub fn stage(check: &UpdateCheck, progress: &dyn Fn(&str, u64, u64)) -> Result<P
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))
         .ok_or_else(|| anyhow!("release asset has no valid SHA-256 checksum; refusing unverified update"))?;
+    let expected_sig = check
+        .asset_signature
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("release asset has no Minisign signature; refusing unsigned update"))?;
 
     let ver_dir = plain_version_dir(&check.latest_version)?;
     let updates = updates_dir();
@@ -927,6 +1037,20 @@ pub fn stage(check: &UpdateCheck, progress: &dyn Fn(&str, u64, u64)) -> Result<P
     if actual_sha != expected_sha {
         let _ = std::fs::remove_file(&part);
         bail!("SHA-256 mismatch for {file_name}: expected {expected_sha}, got {actual_sha}");
+    }
+    let archive_bytes = std::fs::read(&part).with_context(|| format!("reading downloaded {}", part.display()))?;
+    let signed_facts = match verify_minisign(&archive_bytes, expected_sig, file_name) {
+        Ok(facts) => facts,
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            return Err(e).with_context(|| format!("Minisign signature check failed for {file_name}"));
+        }
+    };
+    let expected_ver = check.latest_version.trim().trim_start_matches('v');
+    let signed_ver = signed_facts.version.trim().trim_start_matches('v');
+    if !signed_ver.is_empty() && signed_ver != expected_ver {
+        let _ = std::fs::remove_file(&part);
+        bail!("Minisign signature version mismatch for {file_name}: signed for {signed_ver}, expected {expected_ver}");
     }
 
     progress("extracting", 0, 0);
@@ -2018,5 +2142,68 @@ mod tests {
         assert_eq!(outcome.version, "1.0.0-beta.2");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn sign_ephemeral(pair: &minisign::KeyPair, bytes: &[u8], trusted: &str) -> (String, String) {
+        let sig_box =
+            minisign::sign(None, &pair.sk, std::io::Cursor::new(bytes), Some(trusted), Some("Sift test")).unwrap();
+        let pub_box = pair.pk.to_box().unwrap().to_string();
+        (sig_box.into_string(), pub_box)
+    }
+
+    #[test]
+    fn embedded_release_public_key_parses_and_has_key_id() {
+        let pk = minisign_verify::PublicKey::decode(RELEASE_PUBLIC_KEY.trim()).expect("embedded key parses");
+        let _ = pk;
+        assert_eq!(release_key_id(), "AC1428C2C05F94EE");
+    }
+
+    #[test]
+    fn minisign_valid_signature_and_trusted_facts_pass() {
+        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let payload = b"sift-release-archive-bytes-v1.0.0";
+        let trusted = "file:Sift_1.0.0_win-x64.zip version:1.0.0 lane:release commit:abc1234 time:1700000000";
+        let (sig, pk) = sign_ephemeral(&pair, payload, trusted);
+
+        let facts = verify_minisign_with(payload, &sig, &pk, "Sift_1.0.0_win-x64.zip").expect("signature verifies");
+        assert_eq!(facts.file, "Sift_1.0.0_win-x64.zip");
+        assert_eq!(facts.version, "1.0.0");
+        assert_eq!(facts.lane, "release");
+        assert_eq!(facts.commit, "abc1234");
+        assert_eq!(facts.time, 1_700_000_000);
+    }
+
+    #[test]
+    fn minisign_tampered_bytes_are_rejected() {
+        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let mut payload = b"sift-release-archive-bytes-v1.0.0".to_vec();
+        let trusted = "file:Sift_1.0.0_win-x64.zip version:1.0.0 lane:release commit:abc1234 time:1700000000";
+        let (sig, pk) = sign_ephemeral(&pair, &payload, trusted);
+
+        payload[0] ^= 0xFF;
+        assert!(verify_minisign_with(&payload, &sig, &pk, "Sift_1.0.0_win-x64.zip").is_err());
+    }
+
+    #[test]
+    fn minisign_wrong_filename_replay_is_rejected() {
+        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let payload = b"sift-release-archive-bytes-v1.0.0";
+        let trusted = "file:other.zip version:1.0.0 lane:release commit:abc1234 time:1700000000";
+        let (sig, pk) = sign_ephemeral(&pair, payload, trusted);
+
+        let err = verify_minisign_with(payload, &sig, &pk, "Sift_1.0.0_win-x64.zip").unwrap_err();
+        assert!(err.to_string().contains("bound to file"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn minisign_wrong_public_key_is_rejected() {
+        let pair_a = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pair_b = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let payload = b"sift-release-archive-bytes-v1.0.0";
+        let trusted = "file:Sift_1.0.0_win-x64.zip version:1.0.0 lane:release commit:abc1234 time:1700000000";
+        let (sig, _) = sign_ephemeral(&pair_a, payload, trusted);
+        let pk_b = pair_b.pk.to_box().unwrap().to_string();
+
+        assert!(verify_minisign_with(payload, &sig, &pk_b, "Sift_1.0.0_win-x64.zip").is_err());
     }
 }

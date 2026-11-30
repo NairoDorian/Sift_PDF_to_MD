@@ -23,7 +23,7 @@ enum Cmd {
     /// `sift <pdf|folder>` works too.
     Convert(Box<ConvertArgs>),
     /// A new machine in one command: set the folders, install the newest llama.cpp build,
-    /// download and verify surya, its layout model and Gemma (E4B or E2B, Q4)
+    /// download and verify surya, its layout model and Gemma (E2B default or E4B, Q4)
     Setup {
         /// where the llama.cpp builds go (saved in the settings)
         #[arg(long)]
@@ -31,8 +31,8 @@ enum Cmd {
         /// where the models go (saved in the settings)
         #[arg(long)]
         models_dir: Option<PathBuf>,
-        /// which Gemma 4 Q4 model to use: e4b (default) or e2b (lighter, faster)
-        #[arg(long, value_parser = ["e4b", "e2b"])]
+        /// which Gemma 4 Q4 model to use: e2b (default, lighter & faster) or e4b (higher accuracy)
+        #[arg(long, value_parser = ["e2b", "e4b"])]
         gemma: Option<String>,
         /// also download llama.cpp's CUDA runtime package (default: only when no CUDA toolkit is found)
         #[arg(long)]
@@ -43,7 +43,7 @@ enum Cmd {
         #[command(subcommand)]
         what: EngineCmd,
     },
-    /// surya 2.5, its layout model and Gemma 4 (E4B or E2B, Q4): pinned, sha256-checked, in the models folder you chose
+    /// surya 2.5, its layout model and Gemma 4 (E2B default or E4B, Q4): pinned, sha256-checked, in the models folder you chose
     Models {
         #[command(subcommand)]
         what: ModelsCmd,
@@ -113,8 +113,8 @@ struct ConvertArgs {
     /// image descriptions: gemma (default) or off
     #[arg(long, value_parser = ["gemma", "off"])]
     describer: Option<String>,
-    /// Gemma 4 Q4 model for this run: e4b (default) or e2b (lighter, faster)
-    #[arg(long, value_parser = ["e4b", "e2b"])]
+    /// Gemma 4 Q4 model for this run: e2b (default, lighter & faster) or e4b (higher accuracy)
+    #[arg(long, value_parser = ["e2b", "e4b"])]
     gemma: Option<String>,
     /// same as --describer off
     #[arg(long)]
@@ -204,16 +204,16 @@ enum ModelsCmd {
     Check,
     /// Download a model (or all required models) at its pinned revision, resumable, sha256-checked
     Download {
-        /// all (required) | surya-2.5 | surya-layout | gemma-4-e4b-qat | gemma-4-e2b-qat
+        /// all (required) | surya-2.5 | surya-layout | gemma-4-e2b-qat | gemma-4-e4b-qat
         #[arg(default_value = "all")]
         id: String,
         /// an optional variant, e.g. surya-2.5 --quant BF16
         #[arg(long)]
         quant: Option<String>,
     },
-    /// Choose the active Gemma 4 Q4 model (saved in settings): e4b or e2b
+    /// Choose the active Gemma 4 Q4 model (saved in settings): e2b (default) or e4b (higher accuracy)
     Use {
-        #[arg(value_parser = ["e4b", "e2b"])]
+        #[arg(value_parser = ["e2b", "e4b"])]
         model: String,
     },
     /// Re-check the sha256 of the files on disk
@@ -650,6 +650,7 @@ fn update(what: UpdateCmd) -> Result<i32> {
             }
             println!("staged:       {}", s.staged_version.as_deref().unwrap_or("none"));
             println!("rollback:     {}", s.previous_version.as_deref().unwrap_or("none"));
+            println!("release key:  Minisign Ed25519 ({})", s.release_key_id);
         }
         UpdateCmd::Check { lane, json } => {
             let ln = lane.unwrap_or_else(saved_lane);

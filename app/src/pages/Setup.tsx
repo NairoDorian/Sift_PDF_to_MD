@@ -50,7 +50,7 @@ export default function Setup(): JSX.Element {
     <div class="page">
       <PageHead
         title="Set up Sift"
-        desc="Sift runs two local models through official llama.cpp builds: Surya 2.5 reads tables, formulas, and scans; Gemma 4 (E4B or E2B, Q4) describes images and refines structure. You choose where files are stored, and nothing is downloaded until you click a button."
+        desc="Sift runs two local models through official llama.cpp builds: Surya 2.5 reads tables, formulas, and scans; Gemma 4 (E2B or E4B, Q4) describes images and refines structure. You choose where files are stored, and nothing is downloaded until you click a button."
       />
       <Show when={ready()}>
         <Callout
@@ -116,15 +116,15 @@ export default function Setup(): JSX.Element {
             <Setting
               compact
               title="Gemma model (Q4)"
-              desc={gemmaModel() === "e2b" ? "E2B (Q4_K_XL, ~3.7 GB): lighter and faster" : "E4B (Q4_K_XL, ~5.3 GB): default, higher accuracy"}
+              desc={gemmaModel() === "e2b" ? "E2B (Q4_K_XL, ~3.7 GB): default, lighter and faster" : "E4B (Q4_K_XL, ~5.3 GB): optional, higher accuracy"}
             >
               <Seg<GemmaModel>
                 label="Gemma model"
                 disabled={anyModelDownloading()}
                 value={gemmaModel()}
                 options={[
-                  { value: "e4b", label: "E4B (Q4)" },
                   { value: "e2b", label: "E2B (Q4)" },
+                  { value: "e4b", label: "E4B (Q4)" },
                 ]}
                 onChange={(v) => void saveSetting("gemma", "model", v)}
               />

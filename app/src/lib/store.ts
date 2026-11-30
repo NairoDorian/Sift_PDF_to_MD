@@ -42,11 +42,11 @@ export const [engine, setEngine] = createSignal<EngineStatus | null>(null);
 export const [settings, setSettings] = createSignal<Settings | null>(null);
 export const models = (): ModelStatus[] => overview()?.models ?? [];
 
-export type GemmaModel = "e4b" | "e2b";
-export const gemmaModel = (): GemmaModel => (settings()?.gemma.model === "e2b" ? "e2b" : "e4b");
-export const gemmaModelId = (m: GemmaModel = gemmaModel()) => (m === "e2b" ? "gemma-4-e2b-qat" : "gemma-4-e4b-qat");
-export const isGemmaModel = (id: string) => id === "gemma-4-e4b-qat" || id === "gemma-4-e2b-qat";
-/** Surya 2.5, its layout model, and whichever Gemma 4 Q4 variant (E4B or E2B) is selected. */
+export type GemmaModel = "e2b" | "e4b";
+export const gemmaModel = (): GemmaModel => (settings()?.gemma.model === "e4b" ? "e4b" : "e2b");
+export const gemmaModelId = (m: GemmaModel = gemmaModel()) => (m === "e4b" ? "gemma-4-e4b-qat" : "gemma-4-e2b-qat");
+export const isGemmaModel = (id: string) => id === "gemma-4-e2b-qat" || id === "gemma-4-e4b-qat";
+/** Surya 2.5, its layout model, and whichever Gemma 4 Q4 variant (E2B default or E4B) is selected. */
 export const requiredModels = (): ModelStatus[] => {
   const activeGemma = gemmaModelId();
   return models().filter((m) => !isGemmaModel(m.id) || m.id === activeGemma);

@@ -11,6 +11,7 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+minisign-verify.workspace = true
 libloading.workspace = true
 png.workspace = true
 regex.workspace = true
@@ -28,6 +29,9 @@ specta = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Registry", "Win32_System_Threading", "Win32_Security"] }
+
+[dev-dependencies]
+minisign.workspace = true
 
 [features]
 # Layout model on the GPU through candle's CUDA backend (needs the CUDA toolkit to build).

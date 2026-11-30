@@ -75,7 +75,7 @@ pub struct Gemma {
 impl Default for Gemma {
     fn default() -> Self {
         Gemma {
-            model: "e4b".into(),
+            model: "e2b".into(),
             tuned: "not yet".into(),
             parallel: 2,
             ctx_per_slot: 8192,
@@ -344,11 +344,11 @@ mod tests {
     #[test]
     fn set_gemma_model_accepts_only_e4b_and_e2b() {
         let mut cfg = Config::default();
-        assert_eq!(cfg.gemma.model, "e4b");
-        cfg.set("gemma.model", "E2B").expect("e2b allowed");
         assert_eq!(cfg.gemma.model, "e2b");
-        cfg.set("gemma.model", "e4b").expect("e4b allowed");
+        cfg.set("gemma.model", "E4B").expect("e4b allowed");
         assert_eq!(cfg.gemma.model, "e4b");
+        cfg.set("gemma.model", "e2b").expect("e2b allowed");
+        assert_eq!(cfg.gemma.model, "e2b");
         assert!(cfg.set("gemma.model", "q2").is_err());
         assert!(cfg.set("gemma.model", "e2b-q2").is_err());
     }

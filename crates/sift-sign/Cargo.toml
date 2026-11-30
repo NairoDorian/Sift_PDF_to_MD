@@ -1,0 +1,12 @@
+[package]
+name = "sift-sign"
+description = "Minisign Ed25519 release keygen, signing, and verification tool for Sift releases (build/CI only)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+minisign.workspace = true
+minisign-verify.workspace = true

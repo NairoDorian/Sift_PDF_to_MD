@@ -10,7 +10,9 @@ Versions are always the newest published, prereleases included: `bun scripts/upd
 | anyhow | error context across the pipeline | (ZER0's set) |
 | serde, serde_json | settings, events, the answer store, the golden files | (ZER0's set) |
 | toml | the settings file, the model catalog | |
-| sha2 | answer-store keys; sha256 checks of model downloads | (ZER0's set) |
+| sha2 | answer-store keys; sha256 checks of model and release downloads | (ZER0's set) |
+| minisign-verify | pure-Rust Ed25519 Minisign signature and trusted-comment verification for Sift self-updates (zero transitive dependencies) | unsigned SHA-256 alone cannot prove publisher identity if a mirror or account is tampered with |
+| minisign | build/CI-only signing tool (`crates/sift-sign`) and unit test fixtures; never linked into shipped `sift` or `sift-app` binaries | shelling out to an OS-specific `minisign` binary across Windows/Linux/macOS runners |
 | libloading | pdfium's C API at run time | pdfium-render: a far larger API than the 30 functions Sift calls |
 | png | PNG encode and decode for crops and figures | image: decoders Sift never uses |
 | regex, fancy-regex | the text-layer rules are regexes with lookarounds; fancy-regex adds them on top of regex | hand-written matchers: error-prone for ~100 patterns |

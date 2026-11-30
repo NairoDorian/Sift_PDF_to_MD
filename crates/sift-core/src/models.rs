@@ -105,8 +105,8 @@ fn display_order(id: &str) -> (u8, &str) {
     let rank = match id {
         "surya-2.5" => 0,
         "surya-layout" => 1,
-        "gemma-4-e4b-qat" => 2,
-        "gemma-4-e2b-qat" => 3,
+        "gemma-4-e2b-qat" => 2,
+        "gemma-4-e4b-qat" => 3,
         _ => 4,
     };
     (rank, id)
@@ -134,7 +134,7 @@ pub fn get(id: &str) -> Result<Entry> {
     all()?
         .into_iter()
         .find(|p| p.id == id)
-        .ok_or_else(|| anyhow!("no model '{id}' (have: surya-2.5, surya-layout, gemma-4-e4b-qat, gemma-4-e2b-qat)"))
+        .ok_or_else(|| anyhow!("no model '{id}' (have: surya-2.5, surya-layout, gemma-4-e2b-qat, gemma-4-e4b-qat)"))
 }
 
 /// The three models needed for the active `[gemma] model` choice: surya 2.5, surya's layout model,
@@ -355,7 +355,7 @@ mod tests {
     fn catalog_loads_and_gemma_is_q4_only() {
         let entries = all().expect("load catalog");
         let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, vec!["surya-2.5", "surya-layout", "gemma-4-e4b-qat", "gemma-4-e2b-qat"]);
+        assert_eq!(ids, vec!["surya-2.5", "surya-layout", "gemma-4-e2b-qat", "gemma-4-e4b-qat"]);
 
         for e in &entries {
             for f in e.files.iter().chain(e.optional.iter()) {
@@ -375,8 +375,8 @@ mod tests {
         }
 
         let mut cfg = crate::config::Config::default();
-        assert_eq!(required_ids(&cfg), ["surya-2.5", "surya-layout", "gemma-4-e4b-qat"]);
-        cfg.gemma.model = "e2b".into();
         assert_eq!(required_ids(&cfg), ["surya-2.5", "surya-layout", "gemma-4-e2b-qat"]);
+        cfg.gemma.model = "e4b".into();
+        assert_eq!(required_ids(&cfg), ["surya-2.5", "surya-layout", "gemma-4-e4b-qat"]);
     }
 }

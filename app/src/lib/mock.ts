@@ -39,7 +39,7 @@ const settings: Settings = {
   convert: { mode: "hybrid", image_dpi: 300, tables: "auto", keep_headers: false, describer: "gemma", layout_batch: 8, pages: "" },
   surya: { model: "q8_0", parallel: 6, ctx_per_slot: 12288 },
   gemma: {
-    model: "e4b",
+    model: "e2b",
     tuned: "not yet",
     parallel: 2,
     ctx_per_slot: 8192,
@@ -67,7 +67,7 @@ const state = {
   engineDir: settings.folders.engine_dir,
   modelsDir: settings.folders.models_dir,
   engineActive: fresh ? null : ("b12368-cuda-13.5" as string | null),
-  installed: { "surya-2.5": !fresh, "surya-layout": !fresh, "gemma-4-e4b-qat": !fresh, "gemma-4-e2b-qat": false } as Record<string, boolean>,
+  installed: { "surya-2.5": !fresh, "surya-layout": !fresh, "gemma-4-e2b-qat": !fresh, "gemma-4-e4b-qat": false } as Record<string, boolean>,
   settings,
   cancel: false,
   stagedAppVersion: null as string | null,
@@ -77,8 +77,8 @@ const state = {
 const MODELS: Omit<ModelStatus, "installed" | "missing" | "folder">[] = [
   { id: "surya-2.5", name: "surya 2.5", role: "OCR: tables, formulas, scanned or broken text, labels in figures", license: "modified OpenRAIL-M (Datalab)", revision: "eb78671ae9af9bdddfac2e25507c55337b6098e2", size: 836026016 },
   { id: "surya-layout", name: "surya layout (rf-detr)", role: "layout: blocks, labels and reading order of each page", license: "modified OpenRAIL-M (Datalab)", revision: "0aee81d5fd9275c0582e545bf3a56944b1e75679", size: 142004665 },
-  { id: "gemma-4-e4b-qat", name: "Gemma 4 E4B (QAT, Unsloth UD-Q4_K_XL)", role: "image descriptions and the LLM pass", license: "Gemma terms", revision: "8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265", size: 5265746464 },
-  { id: "gemma-4-e2b-qat", name: "Gemma 4 E2B (QAT, Unsloth UD-Q4_K_XL)", role: "image descriptions and the LLM pass (lighter, faster)", license: "Gemma terms", revision: "66a399f68ddd113b06dff02fca9523e55465d11d", size: 3665260704 },
+  { id: "gemma-4-e2b-qat", name: "Gemma 4 E2B (QAT, Unsloth UD-Q4_K_XL)", role: "image descriptions and the LLM pass (default, lighter & faster)", license: "Gemma terms", revision: "66a399f68ddd113b06dff02fca9523e55465d11d", size: 3665260704 },
+  { id: "gemma-4-e4b-qat", name: "Gemma 4 E4B (QAT, Unsloth UD-Q4_K_XL)", role: "image descriptions and the LLM pass (optional, higher accuracy)", license: "Gemma terms", revision: "8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265", size: 5265746464 },
 ];
 
 function models(): ModelStatus[] {
@@ -249,6 +249,7 @@ const handlers: MockCommandHandlers = {
     lane: "release",
     target: "x86_64-pc-windows-msvc",
     install_mode: "installed",
+    release_key_id: "AC1428C2C05F94EE",
     settings: SETTINGS_FILE,
     exe_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
     gpus: [{ name: "NVIDIA GeForce RTX 4070 Laptop GPU", total_mib: 8188, used_mib: 1210, driver: "591.44" }],
@@ -267,24 +268,27 @@ const handlers: MockCommandHandlers = {
     install_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
     staged_version: state.stagedAppVersion,
     previous_version: state.previousAppVersion,
+    release_key_id: "AC1428C2C05F94EE",
   }),
   appUpdateCheck: async () => {
     await wait(350);
     const ln = state.settings.updates.lane === "release" ? "release" : "dev";
-    const latest = ln === "release" ? "1.0.0" : "1.0.0-beta.4";
+    const latest = ln === "release" ? "1.0.0" : "1.0.1-dev.1";
     return {
-      current_version: "1.0.0-beta.3",
+      current_version: "1.0.0",
       current_commit: "70e8319",
       lane: ln,
       latest_version: latest,
       latest_tag: `v${latest}`,
       latest_commit: "a4f9c21",
       published: "2026-12-02",
-      notes: "In-app one-click self-update with 15-second crash rollback and system health diagnostics.",
+      notes: "Signed in-app one-click self-update with 15-second crash rollback and system health diagnostics.",
       release_url: `https://github.com/NairoDorian/Sift_PDF_to_MD/releases/tag/v${latest}`,
       asset_file: `Sift_${latest}_win-x64.zip`,
       asset_url: `https://github.com/NairoDorian/Sift_PDF_to_MD/releases/download/v${latest}/Sift_${latest}_win-x64.zip`,
       asset_sha256: "a".repeat(64),
+      asset_signature: "untrusted comment: mock\nRWTmock",
+      release_key_id: "AC1428C2C05F94EE",
       download_size: 26_400_000,
       update_available: true,
       can_self_update: true,
@@ -326,10 +330,11 @@ const handlers: MockCommandHandlers = {
       install_dir: "C:\\Users\\you\\AppData\\Local\\Sift",
       items: [
         { name: "Sift install", status: "ok", detail: "Per-user install (C:\\Users\\you\\AppData\\Local\\Sift)" },
+        { name: "Release signing", status: "ok", detail: "Minisign Ed25519 verification active (key ID AC1428C2C05F94EE)." },
         { name: "PDFium", status: "ok", detail: "Found (chromium/7891)" },
         { name: "Prompts & catalog", status: "ok", detail: "Bundled Surya 2.5 prompts and model catalog verified." },
         { name: "llama.cpp engine", status: "ok", detail: "b12368-cuda-13.5 (backend cuda-13.5, detected cuda)" },
-        { name: "Models", status: "ok", detail: "All required models installed (Surya 2.5, layout, Gemma 4 E4B Q4)." },
+        { name: "Models", status: "ok", detail: "All required models installed (Surya 2.5, layout, Gemma 4 E2B Q4)." },
       ],
       drivers: [
         online

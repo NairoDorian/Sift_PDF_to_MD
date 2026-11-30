@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/sift-core", "crates/sift-cli", "app/src-tauri"]
+members = ["crates/sift-core", "crates/sift-cli", "crates/sift-sign", "app/src-tauri"]
 
 [workspace.package]
 version = "1.0.0"
@@ -15,6 +15,8 @@ anyhow = "1.0.105"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.2"
+minisign-verify = "0.3.0"
+minisign = "0.10.0"
 libloading = "0.9.1"
 png = "0.18.1"
 regex = "1.13.2"

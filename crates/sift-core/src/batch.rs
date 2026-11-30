@@ -68,6 +68,8 @@ fn options_stamp(cfg: &Config, opts: &BatchOptions) -> String {
         cfg.llm.enabled,
         opts.pipeline.use_surya
     );
+    // Omit the line for e4b to stay backwards-compatible with pre-1.0 `.sift-options` stamps
+    // written when E4B was the default; E2B runs write `gemma=e2b` so folders stay cleanly separated.
     if gemma != "e4b" {
         s.push_str(&format!("gemma={gemma}\n"));
     }

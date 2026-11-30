@@ -41,11 +41,11 @@ Two local models do the work on your GPU through official `ggml-org/llama.cpp` b
 - **Surya 2.5** reads what the PDF's text layer cannot give: tables, formulas, scanned or broken
   text, and labels inside figures (its `rf-detr` layout model finds every block and reading order
   on each page).
-- **Gemma 4 (E4B or E2B, Q4)** describes extracted figures using their own labels as context,
+- **Gemma 4 (E2B or E4B, Q4)** describes extracted figures using their own labels as context,
   refines heading levels, merges tables split across pages, restores missing formulas, and runs a
-  guarded review of tables that checks could not verify. Choose **E4B (Q4)** (default, highest
-  accuracy) or **E2B (Q4)** (lighter and faster) in the **Models** menu — both always use
-  `UD-Q4_K_XL` quantization.
+  guarded review of tables that checks could not verify. Uses **E2B (Q4)** by default (lighter and
+  faster, lower VRAM) or optional **E4B (Q4)** (higher accuracy) in the **Models** menu — both
+  always use `UD-Q4_K_XL` quantization.
 
 ![Sift converting a 23-page hardware datasheet locally: pipeline stages, live sieve, GPU and VRAM meters, and saved options](docs/brand/screenshot.png)
 
@@ -161,12 +161,13 @@ one-liner or from **Settings**).
 
 Or download the installer for your platform from the
 [**Releases page (`v1.0.0`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases)
-(every artifact ships with a `.sha256` checksum, a unified `sift-release.json` manifest, and the
-bundled `sift` CLI binary — the **About** page shows its path):
+(every artifact ships with a `.sha256` checksum, a **Minisign Ed25519** `.minisig` signature,
+a signed `sift-release.json` manifest, **GitHub Build Provenance Attestations**, and the bundled
+`sift` CLI binary — the **About** page shows its path and signing key ID `AC1428C2C05F94EE`):
 
 | Platform | Package | Status | Notes |
 |---|---|---|---|
-| **Windows (x64)** | `Sift_1.0.0_x64-setup.exe` · `Sift_1.0.0_win-x64.zip` | Primary / tested | Per-user NSIS installer or portable zip; both support one-click two-lane self-updates |
+| **Windows (x64)** | `Sift_1.0.0_x64-setup.exe` · `Sift_1.0.0_win-x64.zip` | Primary / tested | Per-user NSIS installer or portable zip; both support signed one-click two-lane self-updates |
 | **Linux (x64)** | `Sift_1.0.0_amd64.deb` · `Sift_1.0.0_amd64.AppImage` | Community preview | Debian/Ubuntu `.deb` or portable `.AppImage` |
 | **macOS (Apple Silicon)** | `Sift_1.0.0_aarch64.dmg` | Community preview | Drag `Sift.app` to Applications |
 
@@ -174,33 +175,42 @@ bundled `sift` CLI binary — the **About** page shows its path):
 
 1. Run the installer and open **Sift**.
 2. On first launch, the **Setup** page asks you to choose folders for the `llama.cpp` engine
-   (~0.6 GB) and the models (~6.2 GB with Gemma 4 E4B Q4, or ~4.6 GB with Gemma 4 E2B Q4), then
-   downloads the latest official `llama.cpp` release and verifies every model file by SHA-256.
-   Nothing is downloaded until you pick folders and click the buttons.
+   (~0.6 GB) and the models (~4.6 GB with Gemma 4 E2B Q4 by default, or ~6.2 GB with optional
+   Gemma 4 E4B Q4), then downloads the latest official `llama.cpp` release and verifies every model
+   file by SHA-256. Nothing is downloaded until you pick folders and click the buttons.
 3. Drop a PDF — or a folder of PDFs — onto the **Convert** page and click **Convert**.
 
 ### Hardware requirements
 
 - **Windows / Linux:** An NVIDIA GPU with 8 GB VRAM (CUDA 13.5 driver supported) or a Vulkan GPU is
-  recommended (Gemma 4 E2B Q4 is available in the **Models** menu for lighter GPUs or faster runs).
+  recommended (Gemma 4 E2B Q4 is the default for fast, low-VRAM runs; optional Gemma 4 E4B Q4 is
+  available in the **Models** menu for maximum accuracy).
 - **macOS:** Apple Silicon (M-series); `llama.cpp` uses Metal automatically.
-- **Disk space:** ~6.8 GB with Gemma 4 E4B (Q4) or ~5.2 GB with Gemma 4 E2B (Q4), placed in the
-  folders you choose.
+- **Disk space:** ~5.2 GB with Gemma 4 E2B (Q4, default) or ~6.8 GB with Gemma 4 E4B (Q4), placed
+  in the folders you choose.
 - **Layout device:** Release installers run the `rf-detr` layout model on the CPU (about 3% slower
   end-to-end on a 250-page PDF because Surya reads tables in parallel with layout); building with
   CUDA layout on Windows is documented in [Build from source](#build-from-source).
 
 <details>
-<summary>Platform install notes (Windows SmartScreen, Linux, macOS Gatekeeper)</summary>
+<summary>Release verification & platform install notes (Minisign, build provenance, SmartScreen, Gatekeeper)</summary>
 
-- **Windows:** The installer is not code-signed yet. If Windows SmartScreen warns about an
-  unrecognized app, click **More info &rarr; Run anyway** (you can verify the `.sha256` file from
-  the release first).
+- **Cryptographic release verification:** Every release binary, archive, and `sift-release.json`
+  is signed with **Minisign (Ed25519)** using key ID `AC1428C2C05F94EE` (public key in
+  [`crates/sift-core/release-key.pub`](crates/sift-core/release-key.pub)) and attested with
+  **GitHub Build Provenance Attestations** (SLSA). Sift's in-app updater verifies both SHA-256 and
+  the Minisign Ed25519 signature before extracting any update, and you can verify downloads
+  independently with `minisign -Vm <file> -p crates/sift-core/release-key.pub` or
+  `gh attestation verify <file> --repo NairoDorian/Sift_PDF_to_MD`.
+- **Windows:** Release artifacts are Minisign-signed and provenance-attested, though not
+  Authenticode-signed yet. If Windows SmartScreen warns about an unrecognized app, click
+  **More info &rarr; Run anyway** after verifying the `.minisig` / `.sha256` file or GitHub
+  attestation.
 - **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0_amd64.deb`
 - **Linux (`.AppImage`):** `chmod +x Sift_1.0.0_amd64.AppImage && ./Sift_1.0.0_amd64.AppImage`
-- **macOS:** The `.dmg` is not notarized with an Apple Developer ID yet. After dragging `Sift.app`
-  to `/Applications`, if macOS reports the app is damaged or from an unidentified developer, clear
-  the quarantine flag once:
+- **macOS:** The `.dmg` is Minisign-signed and provenance-attested, though not notarized with an
+  Apple Developer ID yet. After dragging `Sift.app` to `/Applications`, if macOS reports the app
+  is damaged or from an unidentified developer, clear the quarantine flag once:
   ```bash
   xattr -cr /Applications/Sift.app
   ```
@@ -229,7 +239,7 @@ from the PDF), a live Markdown preview, and **Open Markdown**, **Show in folder*
 | **Setup** | First run: choose the engine and models folders, install `llama.cpp`, download the three models (hides automatically once ready) |
 | **Convert** | Input PDF or folder, per-run options (page ranges, **Include subfolders**, **Reconvert existing**), and saved conversion defaults |
 | **Engine** | Official `llama.cpp` builds: check, install or update with progress, switch, roll back, remove; backend; **Check at startup**; model servers |
-| **Models** | Choose **Gemma 4 E4B (Q4)** or **E2B (Q4)**; resumable downloads with progress, SHA-256 verification, delete, upstream revision check |
+| **Models** | Choose **Gemma 4 E2B (Q4, default)** or **E4B (Q4)**; resumable downloads with progress, SHA-256 verification, delete, upstream revision check |
 | **Settings** | In-app Sift updates (Releases / Dev builds lane, one-click update & restart, rollback), theme, motion, GPU model scheduling, and storage links |
 | **Logs** | Live session events, filterable and copyable |
 | **About** | App/build provenance, system health checks & on-demand NVIDIA driver/CUDA advisory, bundled CLI path, credits, and licenses |
@@ -244,8 +254,9 @@ unless overridden in **Settings**.
 ## Benchmarks
 
 Measured on an RTX 4070 Laptop (8 GB VRAM), i9-13900H, 32 GB RAM, Windows 11, official `llama.cpp`
-`b12728`, across seven public hardware datasheets (515 pages total). Full methodology and notes are
-in [docs/LEARNINGS.md](docs/LEARNINGS.md) and [docs/GOLDEN.md](docs/GOLDEN.md).
+`b12728`, using **Gemma 4 E4B (Q4)** (the golden reference configuration) across seven public
+hardware datasheets (515 pages total). Full methodology and notes are in
+[docs/LEARNINGS.md](docs/LEARNINGS.md) and [docs/GOLDEN.md](docs/GOLDEN.md).
 
 ### Accuracy vs `marker` (Scorecard v2)
 
@@ -276,8 +287,8 @@ identifiers, heading hierarchy, lists, and grounded figure descriptions.
 |---|---|---:|---|
 | **Surya 2.5** (`Q8_0` + `mmproj`) | `datalab-to/surya-ocr-2.5-gguf` | ~0.84 GB | Tables, formulas, scans, figure labels (optional `BF16` weights: ~1.18 GB) |
 | **Surya layout** (`rf-detr` + order) | `datalab-to/surya_layout2` | ~0.14 GB | Page blocks, labels, reading order (runs in-process via `candle`) |
-| **Gemma 4 E4B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E4B-it-qat-GGUF` | ~5.27 GB | Default: figure descriptions and guarded LLM pass (Q4) |
-| **Gemma 4 E2B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E2B-it-qat-GGUF` | ~3.67 GB | Optional: lighter, faster alternative (always Q4, never Q2) |
+| **Gemma 4 E2B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E2B-it-qat-GGUF` | ~3.67 GB | Default: figure descriptions and guarded LLM pass (lighter & faster, always Q4, never Q2) |
+| **Gemma 4 E4B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E4B-it-qat-GGUF` | ~5.27 GB | Optional: higher-accuracy variant (always Q4, never Q2) |
 | **Official `llama.cpp`** | `ggml-org/llama.cpp` | ~0.60 GB | Local model server (CUDA 13.5 / Vulkan / Metal) |
 
 ---
@@ -341,22 +352,22 @@ sift convert folder/ -o out/ --recursive         # mirror subfolders; skips alre
 
 # Manage Sift updates, health diagnostics, official llama.cpp builds, and models
 sift update check                                # check GitHub for a newer Sift build (exit 10 = available)
-sift update install                              # download, verify SHA-256, swap with 15 s crash rollback
+sift update install                              # download, verify SHA-256 + Minisign, swap with 15 s crash rollback
 sift update rollback                             # restore the previous Sift version from .previous
-sift doctor --online                             # check install health, NVIDIA driver, and CUDA toolkit
+sift doctor --online                             # check install health, signing key, NVIDIA driver, and CUDA toolkit
 sift engine check                                # check for a newer official llama.cpp release
 sift engine update                               # download, verify, switch (previous build kept)
 sift engine rollback                             # switch back to the previous engine build
 sift models status                               # installed status, active Gemma, sizes, SHA-256
-sift models use e2b                              # switch active Gemma model (e4b or e2b, both Q4)
-sift models download gemma-4-e2b-qat             # download the optional Gemma 4 E2B (Q4) model
+sift models use e4b                              # switch active Gemma model (e2b default or e4b, both Q4)
+sift models download gemma-4-e4b-qat             # download the optional higher-accuracy Gemma 4 E4B (Q4) model
 sift config show                                 # inspect active settings (docs/settings.md)
 ```
 
 | Flag | Effect |
 |---|---|
 | `--pages 1-5,137` | Convert only specific 1-based pages or ranges |
-| `--gemma e4b\|e2b` | Override the Gemma 4 Q4 model for this run |
+| `--gemma e2b\|e4b` | Override the Gemma 4 Q4 model for this run (`e2b` default, `e4b` higher accuracy) |
 | `--no-llm` | Skip Gemma's LLM pass (keep figure descriptions) |
 | `--describer off` | Skip figure descriptions |
 | `--mode full-ocr` | Have Surya read every page via OCR, ignoring the text layer |
@@ -436,5 +447,5 @@ origin's terms ([NOTICE](NOTICE)): `surya`, `marker`, `pdftext`, `rf-detr` (Apac
 Roboflow), Pillow's Lanczos resampling (MIT-CMU), and ZER0 / Handy (MIT).
 
 Model weights are downloaded directly from their upstream repositories under their own licenses
-(**Surya 2.5** and its layout model: Datalab's modified OpenRAIL-M; **Gemma 4 E4B**: Gemma Terms of
-Use); using Sift implies accepting those licenses.
+(**Surya 2.5** and its layout model: Datalab's modified OpenRAIL-M; **Gemma 4 E2B / E4B**: Gemma
+Terms of Use); using Sift implies accepting those licenses.

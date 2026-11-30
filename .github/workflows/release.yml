@@ -21,6 +21,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 concurrency:
   group: release
@@ -218,17 +220,42 @@ jobs:
           echo "version $v"
           echo "v=$v" >> "$GITHUB_OUTPUT"
 
-      - name: Create release
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release signer (sift-sign)
+        run: cargo build --release -p sift-sign
+
+      - name: Sign release artifacts and generate manifest
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH: ${{ inputs.publish }}
+          SIFT_RELEASE_KEY: ${{ secrets.SIFT_RELEASE_KEY }}
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
+          if [ -z "$SIFT_RELEASE_KEY" ]; then
+            echo "::error::SIFT_RELEASE_KEY secret is empty; refusing to publish unsigned release"
+            exit 1
+          fi
           v="${{ steps.version.outputs.v }}"
+          lane="release"
+          if [[ "$v" == *-* ]]; then
+            lane="dev"
+          fi
           notes="$RUNNER_TEMP/notes.md"
           awk -v v="$v" '/^## /{p = ($2 == v)} p' CHANGELOG.md > "$notes"
+
+          shopt -s nullglob
+          signed_count=0
+          for f in dist-artifacts/*-setup.exe dist-artifacts/*_win-x64.zip dist-artifacts/*.deb dist-artifacts/*.AppImage dist-artifacts/*.dmg; do
+            ./target/release/sift-sign sign "$f" "$lane" "$v" "$GITHUB_SHA"
+            ./target/release/sift-sign verify "$f" "$f.minisig" crates/sift-core/release-key.pub
+            signed_count=$((signed_count + 1))
+          done
+          if [ "$signed_count" -eq 0 ]; then
+            echo "::error::No release artifacts found to sign"
+            exit 1
+          fi
+
           python3 - "$v" "$notes" dist-artifacts <<'PY'
           import datetime, hashlib, json, os, sys
           version, notes_path, art_dir = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -241,7 +268,7 @@ jobs:
 
           def classify(name):
               low = name.lower()
-              if low.endswith(".sha256") or low == "sift-release.json":
+              if low.endswith(".sha256") or low.endswith(".minisig") or low == "sift-release.json":
                   return None
               if low.endswith("_win-x64.zip"):
                   return "windows-x64-portable"
@@ -261,6 +288,10 @@ jobs:
               if not target:
                   continue
               full = os.path.join(art_dir, name)
+              sig_path = full + ".minisig"
+              if not os.path.isfile(sig_path):
+                  raise SystemExit(f"missing Minisign signature sidecar: {sig_path}")
+              sig_text = open(sig_path, encoding="utf-8").read().strip()
               h = hashlib.sha256()
               with open(full, "rb") as f:
                   for chunk in iter(lambda: f.read(1 << 20), b""):
@@ -271,6 +302,7 @@ jobs:
                   "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
                   "size": os.path.getsize(full),
                   "sha256": h.hexdigest(),
+                  "signature": sig_text,
               })
 
           manifest = {
@@ -288,9 +320,32 @@ jobs:
           with open(out, "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
               f.write("\n")
-          print(f"wrote {out} with {len(assets)} assets")
+          print(f"wrote {out} with {len(assets)} signed assets")
           PY
           python3 -m json.tool dist-artifacts/sift-release.json > /dev/null
+          ./target/release/sift-sign sign dist-artifacts/sift-release.json "$lane" "$v" "$GITHUB_SHA"
+          ./target/release/sift-sign verify dist-artifacts/sift-release.json dist-artifacts/sift-release.json.minisig crates/sift-core/release-key.pub
+
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: |
+            dist-artifacts/*-setup.exe
+            dist-artifacts/*_win-x64.zip
+            dist-artifacts/*.deb
+            dist-artifacts/*.AppImage
+            dist-artifacts/*.dmg
+            dist-artifacts/sift-release.json
+
+      - name: Create release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          v="${{ steps.version.outputs.v }}"
+          notes="$RUNNER_TEMP/notes.md"
           flags=()
           if [ "$PUBLISH" != "true" ]; then
             flags+=(--draft)

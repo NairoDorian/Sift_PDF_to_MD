@@ -726,6 +726,7 @@ async fn about_info() -> AboutInfo {
             lane: sift_core::build_info::LANE.to_string(),
             target: sift_core::build_info::TARGET.to_string(),
             install_mode: inst.install_mode,
+            release_key_id: sift_core::updater::release_key_id(),
             settings: sift_core::paths::settings_file().display().to_string(),
             exe_dir: std::env::current_exe()
                 .ok()
@@ -744,6 +745,7 @@ async fn about_info() -> AboutInfo {
         lane: sift_core::build_info::LANE.to_string(),
         target: sift_core::build_info::TARGET.to_string(),
         install_mode: "system".into(),
+        release_key_id: sift_core::updater::release_key_id(),
         settings: String::new(),
         exe_dir: String::new(),
         gpus: vec![],

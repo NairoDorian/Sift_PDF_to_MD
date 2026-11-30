@@ -10,7 +10,7 @@ const REPO = "https://github.com/NairoDorian/Sift_PDF_to_MD";
 
 const CREDITS: [string, string, string][] = [
   ["Surya 2.5 and its layout model", "Datalab", "Code ported under Apache-2.0; weights under Datalab's modified OpenRAIL-M"],
-  ["Gemma 4 (E4B & E2B)", "Google (Unsloth's QAT Q4 GGUF)", "Gemma terms of use"],
+  ["Gemma 4 (E2B & E4B)", "Google (Unsloth's QAT Q4 GGUF)", "Gemma terms of use"],
   ["llama.cpp", "ggml-org", "MIT; official release builds, downloaded on request and never bundled"],
   ["marker, pdftext, RF-DETR", "Datalab, Roboflow", "Apache-2.0 (rules and code ported to Rust)"],
   ["PDFium", "The PDFium Authors; built by pdfium-binaries (Benoit Blanchon)", "BSD-3-Clause and MIT; third-party components keep their own licenses"],
@@ -197,6 +197,9 @@ sift config show                   show the settings shared with this window`}
       <Show when={info()?.settings}>
         <p class="small muted">
           Settings: <span class="path">{info()?.settings}</span>
+          <Show when={info()?.release_key_id}>
+            {" · "}Release signing key: <span class="mono">{info()?.release_key_id}</span> (Minisign Ed25519)
+          </Show>
         </p>
       </Show>
     </div>

@@ -18,19 +18,29 @@ report, one-line installation, and one-click in-app self-updates.
 **Core pipeline & accuracy**
 - Rust core + CLI (`sift`) + desktop app (`Sift`, Tauri 3 + SolidJS 2) running two local model
   families on official `ggml-org/llama.cpp` builds: **Surya 2.5** (+ `rf-detr` layout) and
-  **Gemma 4 E4B (Q4)** or optional **Gemma 4 E2B (Q4)** (always `UD-Q4_K_XL`, never Q2).
+  **Gemma 4 E2B (Q4)** by default (~4.6 GB total models, lighter and faster) or optional
+  **Gemma 4 E4B (Q4)** for maximum accuracy (both always `UD-Q4_K_XL`, never Q2).
 - Ahead of `marker` across all seven reference hardware datasheets (515 pages), guarded by a
   14/14 byte-identical golden suite.
 - Fits comfortably in 8 GB VRAM with sequential model scheduling, immediate cancellation, and
   kill-on-close process supervision so no model server outlives Sift.
 
+**Cryptographic release signing & build provenance**
+- Every release artifact (`.exe`, `.zip`, `.deb`, `.AppImage`, `.dmg`) and `sift-release.json` is
+  cryptographically signed with **Minisign (Ed25519)** (`.minisig` sidecars; public key committed
+  in `crates/sift-core/release-key.pub`, key ID `AC1428C2C05F94EE`) and ships with **GitHub Build
+  Provenance Attestations** (SLSA) verifiable via `gh attestation verify`.
+- Sift's in-app self-updater strictly enforces both SHA-256 and Minisign Ed25519 signature checks
+  (including signed filename and version binding) before extracting or applying any update.
+
 **In-app self-updater, two update lanes & one-line installers**
 - **Two update lanes (`Settings > App updates`):** Choose **Releases** (official Semantic
-  Versioning releases: `1.0.0`, `1.0.1`, `1.1.0`) or **Dev builds** (early preview builds ahead of
-  stable releases).
-- **One-click update & 15-second crash rollback:** Verified SHA-256 download, out-of-tree helper,
-  atomic swap preserving `.previous`, `uninstall.exe`, `portable`, and `Data/`, automatic rollback
-  on startup crash, inline **Roll back**, session restore, and post-restart outcome banner.
+  Versioning releases: `1.0.0`, `1.0.1`, `1.1.0`) or **Dev builds** (early preview builds
+  `X.Y.Z-dev.N` ahead of stable releases).
+- **One-click update & 15-second crash rollback:** SHA-256 + Minisign Ed25519 verified download,
+  out-of-tree helper, atomic swap preserving `.previous`, `uninstall.exe`, `portable`, and `Data/`,
+  automatic rollback on startup crash, inline **Roll back**, session restore, and post-restart
+  outcome banner.
 - **Windows *Installed apps* sync:** Automatically keeps `DisplayVersion` and `EstimatedSize` in
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sift` in sync after updates and on
   startup (strictly guarded by `InstallLocation` so tests and portable installs never touch the
@@ -41,13 +51,17 @@ report, one-line installation, and one-click in-app self-updates.
   GitHub Releases and the real desktop UI.
 
 **System health diagnostics (`sift doctor`) & UI polish**
-- Added `sift doctor [--online]` and **About > System health & drivers** with on-demand NVIDIA
-  WHQL driver and CUDA toolkit update advisories (reports only, never auto-installs).
+- Added `sift doctor [--online]` and **About > System health & drivers** showing release signing
+  status (`AC1428C2C05F94EE`) and on-demand NVIDIA WHQL driver and CUDA toolkit update advisories
+  (reports only, never auto-installs).
 - Centered symmetrical `SiftFlow` live sifting animation, subtle UI micro-animations, live
   CPU/RAM/GPU/VRAM meters, typed `tauri-specta` IPC, and cross-platform builds (Windows primary,
   Linux `.deb`/`.AppImage`, macOS Apple Silicon `.dmg`).
 
-Zero new dependencies added. Conversion output is 14/14 byte-identical on the golden suite.
+Dependencies: added `minisign-verify` (0.3.0, zero transitive dependencies) in `sift-core` for
+in-app signature verification and `minisign` (0.10.0) in the build/CI-only `sift-sign` helper and
+dev-dependencies (`docs/DEPENDENCIES.md`). Conversion output is 14/14 byte-identical on the golden
+suite.
 
 ## 1.0.0-beta.4 (2026-11-30)
 

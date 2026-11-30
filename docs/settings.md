@@ -20,7 +20,7 @@ file > the defaults below. Flags apply to one run only and never change the file
 |---|---|---|
 | `lane` | `"auto"` | `auto` (follows this build's lane: `release` for stable releases, `dev` for dev builds), `release` (official Semantic Versioning releases: `1.0.0`, `1.0.1`, `1.1.0`), or `dev` (dev builds `X.Y.Z-dev.N` plus stable releases). Legacy `channel` key is also accepted. |
 | `check_at_startup` | `false` | Check GitHub Releases for a newer Sift build when the window opens and show a dot on Settings when one is available. Never downloads unless `download_in_background` is also on. |
-| `download_in_background` | `false` | When a startup check finds a newer Sift build on a self-updating install, download and SHA-256 verify it quietly so **Restart to install** is instant. |
+| `download_in_background` | `false` | When a startup check finds a newer Sift build on a self-updating install, download and verify it (SHA-256 + Minisign Ed25519 signature) quietly so **Restart to install** is instant. |
 | `reopen_after_restart` | `true` | Remember the current page, selected PDF/folder, and run options across an update or rollback restart. |
 
 ## [folders]
@@ -28,7 +28,7 @@ file > the defaults below. Flags apply to one run only and never change the file
 | Key | Default | Meaning |
 |---|---|---|
 | `engine_dir` | empty | Where the llama.cpp builds go (`b12368-cuda-13.5\`, `current.txt`, `previous.txt`). Chosen by the user: Setup, the Engine page, `sift engine folder <path>`, `sift setup --engine-dir`. Nothing is installed while it is empty. |
-| `models_dir` | empty | Where the models go (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E4B-it-qat-GGUF\`, and optionally `gemma-4-E2B-it-qat-GGUF\`). Chosen the same way (Setup, the Models page, `sift models folder <path>`, `sift setup --models-dir`). |
+| `models_dir` | empty | Where the models go (`surya-ocr-2.5-gguf\`, `surya_layout2\`, `gemma-4-E2B-it-qat-GGUF\`, and optionally `gemma-4-E4B-it-qat-GGUF\`). Chosen the same way (Setup, the Models page, `sift models folder <path>`, `sift setup --models-dir`). |
 
 ## [engine]
 
@@ -65,7 +65,7 @@ to be used, so it is not a setting.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `model` | `"e4b"` | Which Gemma 4 QAT (`UD-Q4_K_XL`, never Q2) variant to run: `e4b` (default, ~5.3 GB, highest accuracy) or `e2b` (~3.7 GB, lighter and faster). Also selectable on the Models page, in Setup, or via `sift models use e4b\|e2b` and `--gemma`. |
+| `model` | `"e2b"` | Which Gemma 4 QAT (`UD-Q4_K_XL`, never Q2) variant to run: `e2b` (default, ~3.7 GB, lighter and faster) or `e4b` (optional, ~5.3 GB, higher accuracy). Also selectable on the Models page, in Setup, or via `sift models use e2b\|e4b` and `--gemma`. |
 | `parallel` | `2` | Slots (figures described at once). |
 | `ctx_per_slot` | `8192` | Context per slot (room for an image, the prompt and thinking). |
 | `mtp` | `true` | Speculative decoding with Gemma's MTP drafter: 1.5x faster with images, same answers. |
@@ -116,5 +116,6 @@ The LLM pass beyond descriptions (`--no-llm` turns it off).
 | `SIFT_PROMPTS_DIR`, `SIFT_CATALOG_DIR` | Where the prompts and the model catalog are (default: next to the executable or in an ancestor folder). |
 | `SIFT_LAYOUT_DEVICE=cpu` | Run the layout model on the CPU even when the GPU build finds a GPU. |
 | `SIFT_UPDATE_URL` | Override the Sift release manifest base URL (used by `scripts/test-update.ps1` to test updates against a local server). |
+| `SIFT_RELEASE_PUBKEY` | Override the Minisign Ed25519 public key (inline or file path) **only** when `SIFT_UPDATE_URL` is also set (used by `scripts/test-update.ps1` with an ephemeral keypair). |
 | `SIFT_INSTALL_DIR`, `SIFT_UPDATES_DIR` | Isolate the self-updater's install directory and staging cache into a sandbox folder (disables Windows registry/Start Menu writes). |
 | `GITHUB_TOKEN` | Used for GitHub's release list when set (raises the anonymous limit of 60 requests an hour). |

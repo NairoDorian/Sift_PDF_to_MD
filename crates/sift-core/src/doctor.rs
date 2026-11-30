@@ -436,6 +436,13 @@ pub fn report(online: bool) -> DoctorReport {
     };
     items.push(HealthItem { name: "Sift install".into(), status: "ok".into(), detail: mode_detail });
 
+    // 1b. Release signing
+    items.push(HealthItem {
+        name: "Release signing".into(),
+        status: "ok".into(),
+        detail: format!("Minisign Ed25519 verification active (key ID {}).", updater::release_key_id()),
+    });
+
     // 2. PDFium
     match pdf::pdfium::locate_library() {
         Some(p) => items.push(HealthItem {

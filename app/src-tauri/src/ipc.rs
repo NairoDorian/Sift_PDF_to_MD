@@ -173,6 +173,7 @@ pub struct AboutInfo {
     pub lane: String,
     pub target: String,
     pub install_mode: String,
+    pub release_key_id: String,
     pub settings: String,
     pub exe_dir: String,
     pub gpus: Vec<Gpu>,
