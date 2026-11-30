@@ -3,172 +3,405 @@
   <img alt="Sift: PDFs to Markdown you can trust" src="docs/brand/banner-light.svg" width="100%">
 </picture>
 
+<p align="center">
+  <a href="https://github.com/NairoDorian/Sift_PDF_to_MD/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/NairoDorian/Sift_PDF_to_MD?style=flat-square&color=d97706&label=release"></a>
+  <a href="LICENSE"><img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-52525b?style=flat-square"></a>
+  <img alt="Platforms: Windows, Linux, macOS" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-52525b?style=flat-square">
+  <img alt="Built with Rust, Tauri 3, SolidJS 2" src="https://img.shields.io/badge/stack-Rust%20%C2%B7%20Tauri%203%20%C2%B7%20SolidJS%202-52525b?style=flat-square">
+  <img alt="100% Local" src="https://img.shields.io/badge/privacy-100%25%20local-2e7d32?style=flat-square">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> &middot;
+  <a href="#what-you-get">What you get</a> &middot;
+  <a href="#benchmarks">Benchmarks</a> &middot;
+  <a href="#the-desktop-app">The desktop app</a> &middot;
+  <a href="#how-it-works">How it works</a> &middot;
+  <a href="#command-line">Command line</a> &middot;
+  <a href="#build-from-source">Build from source</a>
+</p>
+
+---
+
 # Sift
 
 **PDFs to Markdown you can trust: every value checked against the PDF itself, every image kept
 and described, everything local.**
 
-Sift turns a PDF (or a folder of PDFs) into clean Markdown with its images at 300 DPI, a
-description of every figure, and a short report of anything it could not verify. It is built for
-technical documents full of tables, register maps, formulas and diagrams, where a wrong number is
-worse than a missing one.
+Sift turns a PDF — or an entire folder of PDFs — into clean Markdown with its figures extracted at
+300 DPI, a structured description of every image, and a plain-text report listing anything it could
+not verify automatically. It is built for technical documents full of tables, register maps,
+formulas, and diagrams, where a wrong number is worse than a missing one.
 
-It began as the simplest possible job: converting a PDF to Markdown so an AI can read it. marker
+It began as the simplest possible job: converting a PDF to Markdown so an AI can read it. `marker`
 did that for a while, but grew heavy (Docker, a large Python stack, an online model for the best
-results), so Sift started over from scratch: simple, accurate, fast and local.
+results), so Sift started over from scratch in Rust: simple, accurate, fast, and local.
 
-Two models do the work, on your GPU, through official llama.cpp builds:
-- **surya 2.5** reads what the PDF's text layer can't give: tables, formulas, scanned or broken
-  text, labels inside images (its layout model finds the blocks on each page);
-- **Gemma 4 E4B** describes the images, sets heading levels, joins tables split across pages,
-  writes missing formulas and reviews the tables the checks couldn't verify.
+Two local models do the work on your GPU through official `ggml-org/llama.cpp` builds:
+- **Surya 2.5** reads what the PDF's text layer cannot give: tables, formulas, scanned or broken
+  text, and labels inside figures (its `rf-detr` layout model finds every block and reading order
+  on each page).
+- **Gemma 4 E4B** describes extracted figures using their own labels as context, refines heading
+  levels, merges tables split across pages, restores missing formulas, and runs a guarded review of
+  tables that checks could not verify.
 
-> **Status: 1.0.0.** Windows x64 is the primary tested platform (NSIS installer). Linux x64
-> (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers are also built and shipped
-> with this release; feedback and platform bug reports are welcome.
+![Sift 1.0.0 converting a 23-page hardware datasheet locally: pipeline stages, live sieve, GPU and VRAM meters, and saved options](docs/brand/screenshot.png)
+
+> **Release `v1.0.0`:** Windows x64 is the primary tested platform (per-user NSIS installer).
+> Linux x64 (`.deb` and `.AppImage`) and macOS Apple Silicon (`.dmg`) installers are also built and
+> shipped with this release; feedback and platform bug reports are welcome.
+
+---
 
 ## Why Sift?
 
-- **The PDF's own text is the ground truth.** Text comes from the PDF's text layer, exact and
-  free. surya reads only what the text layer can't give, and every number or identifier it writes
-  in a table is checked against the PDF's text there: found -> kept; one close PDF value ->
-  replaced by the exact PDF value; otherwise kept and listed in the report.
-- **Local only.** No account, no API key, no telemetry. The network is used only when you ask:
-  installing or updating llama.cpp, downloading a model.
-- **Your folders.** You choose where the llama.cpp engine and the models go; nothing is ever
-  downloaded into a hidden app-data folder.
-- **Measured.** Ahead of marker on all seven reference datasheets (errors per 1,000 PDF words on
-  the 250-page LR20xx: 46.8 vs marker's 56.1), and every change is checked byte for byte against
-  a golden set before it lands.
+- **The PDF's own text is the ground truth.** Body text comes straight from the PDF text layer —
+  exact and instant. Surya runs only where the text layer falls short, and every number or
+  identifier it reads inside a table is checked against the PDF's text at that position: exact
+  match &rarr; kept; one close PDF candidate &rarr; replaced by the exact PDF value; anything else
+  &rarr; kept and flagged in `<name>.sift-report.txt`.
+- **100% local and private.** No cloud APIs, no accounts, no API keys, no telemetry. Converting
+  never touches the network; the network is only used when *you* ask to install/update `llama.cpp`
+  or download/check models.
+- **Your folders, your control.** You pick where the `llama.cpp` engine and the models live. Sift
+  never downloads gigabytes into a hidden app-data folder (only a small `settings.toml` lives in
+  the app's config directory).
+- **Fits comfortably in 8 GB VRAM.** Models run sequentially by default (Surya, then Gemma), using
+  ~2.2 GB VRAM instead of ~5.8 GB concurrently — and running faster on an 8 GB GPU. A model with no
+  work is never started, and servers shut down automatically as soon as their stage finishes.
+- **Measured and regression-tested.** Ahead of `marker` on all seven reference hardware datasheets
+  (515 pages), and every pipeline change is guarded by a 14/14 byte-identical golden suite before
+  it lands.
+
+---
+
+## What you get
+
+Converting `Wio-LR2021 Module Datasheet.pdf` produces a self-contained folder ready for reading,
+version control, or feeding to an AI assistant:
+
+```text
+Wio-LR2021 Module Datasheet/
+├── Wio-LR2021 Module Datasheet.md               # Clean Markdown, verified tables, described figures
+├── Wio-LR2021 Module Datasheet.sift-report.txt  # Every unresolved value or token, by page
+└── images/
+    ├── p003-picture-01.png                      # Extracted figures at 300 DPI
+    ├── p005-diagram-01.png
+    └── ...
+```
+
+**Real excerpt from `Wio-LR2021 Module Datasheet.md`:**
+
+````markdown
+### 3.3. Digital I/O Characteristics
+
+|   | Min | Typical | Max | Units | Remark |
+| --- | --- | --- | --- | --- | --- |
+| Output Logic 1 (VOH) | 0.9×VCC | - | VCC | V | I<sub>max</sub>=2.5mA |
+| Output Logic 0 (VOL) | 0 | - | 0.1×VCC | V | I<sub>max</sub>=-2.5mA |
+| Input Logic 1 (VIH) | 0.7×VCC | - | VCC+0.3 | V |   |
+| Input Logic 0 (VIL) | -0.3 | - | 0.3×VCC | V |   |
+| Internal pull-up/pull-down resistors | - | 40 | - | kΩ |   |
+
+![Figure 1 Wio-LR2021 Schematic Diagram](images/p005-diagram-01.png)
+
+> **Image description:** Block diagram of the Wio-LR2021 Schematic Diagram.
+>
+> Blocks and Components: LR2021, MCU, SIMO / LDO, 2.4GHz RF, Sub_GHz RF, 32 MHz TCXO, ...
+>
+> Connections:
+> MCU connects to VCC (output arrow), VCC_IN (output arrow), SPI (bidirectional arrow), ...
+> XTAL connects to 32 MHz TCXO (bidirectional arrow).
+>
+> Numbers and Values:
+> 32 MHz is associated with TCXO.
+````
+
+*(Pipe tables are used wherever possible; HTML `<table>` is used only when cells merge across rows
+or columns, unless `--tables markdown` / `Pipe` is selected.)*
+
+**Real excerpt from `Wio-LR2021 Module Datasheet.sift-report.txt`:**
+
+```text
+Sift report for Wio-LR2021 Module Datasheet.pdf
+Items Sift could not resolve automatically. Everything else was verified or corrected.
+
+page 11, images/p011-figure-01.png: please check these description numbers, not found in the PDF text or surya's reading of the image: 10, 15, 19.4, 38.5
+page 21, table: LLM review suggested changes that are not in the PDF text; kept the checked version
+page 21, table: PDF text not in surya's table: 'S0', 'EIA-481-D', 'standard.'
+```
+
+---
 
 ## Install
 
 Download the installer for your platform from the
-[Releases page](https://github.com/NairoDorian/Sift_PDF_to_MD/releases) (each installer ships with
-a matching `.sha256` checksum):
+[**Latest Release (`v1.0.0`)**](https://github.com/NairoDorian/Sift_PDF_to_MD/releases/latest)
+(every installer ships with a matching `.sha256` checksum and bundles the `sift` CLI binary — the
+**About** page shows its path):
 
-- **Windows (x64):** `Sift_<version>_x64-setup.exe` — installs per user, no administrator rights needed.
-- **Linux (x64):** `Sift_<version>_amd64.deb` or `Sift_<version>_amd64.AppImage`.
-- **macOS (Apple Silicon):** `Sift_<version>_aarch64.dmg`.
+| Platform | Package | Status | Notes |
+|---|---|---|---|
+| **Windows (x64)** | `Sift_1.0.0_x64-setup.exe` | Primary / tested | Per-user NSIS installer; no admin rights required |
+| **Linux (x64)** | `Sift_1.0.0_amd64.deb` · `Sift_1.0.0_amd64.AppImage` | Experimental (`1.0.0`) | Debian/Ubuntu `.deb` or portable `.AppImage` |
+| **macOS (Apple Silicon)** | `Sift_1.0.0_aarch64.dmg` | Experimental (`1.0.0`) | Drag `Sift.app` to Applications |
 
-1. Run the installer and open Sift.
-2. On first launch, the **Setup** page asks where llama.cpp and the models should be stored (about
-   0.6 GB and 6.2 GB), then installs the latest official llama.cpp build and downloads the three
-   models. Nothing is downloaded until you choose folders and click the buttons.
-3. Drop a PDF (or a folder of PDFs) onto the window and click **Convert**.
+### First-run setup
 
-Each installer also bundles the `sift` command-line binary (the **About** page shows its location).
-On Windows/Linux, an NVIDIA GPU with 8 GB VRAM (CUDA 13.5 supported) or Vulkan is recommended; on
-Apple Silicon, llama.cpp uses Metal automatically. In the released builds the layout model runs on
-the CPU; the Windows GPU layout build is in [Build from source](#build-from-source).
+1. Run the installer and open **Sift**.
+2. On first launch, the **Setup** page asks you to choose folders for the `llama.cpp` engine
+   (~0.6 GB) and the three pinned models (~6.2 GB total), then downloads the latest official
+   `llama.cpp` release and verifies every model file by SHA-256. Nothing is downloaded until you
+   pick folders and click the buttons.
+3. Drop a PDF — or a folder of PDFs — onto the **Convert** page and click **Convert**.
 
-## The window
+### Hardware requirements
 
-![Sift converting a 23-page datasheet: Gemma describing its images while Markdown pours out of the sieve into the document](docs/brand/screenshot.png)
+- **Windows / Linux:** An NVIDIA GPU with 8 GB VRAM (CUDA 13.5 driver supported) or a Vulkan GPU is
+  recommended.
+- **macOS:** Apple Silicon (M-series); `llama.cpp` uses Metal automatically.
+- **Disk space:** ~6.8 GB for the engine and all three models, placed in the folders you choose.
+- **Layout device:** Release installers run the `rf-detr` layout model on the CPU (about 3% slower
+  end-to-end on a 250-page PDF because Surya reads tables in parallel with layout); building with
+  CUDA layout on Windows is documented in [Build from source](#build-from-source).
 
-The Convert page reads like the job itself: the PDF on top, the sieve under it (the pipeline's
-stages on its left, Convert on its right), the Markdown at the bottom. While Sift works, the sieve
-shakes and characters of Markdown pour out of its net into the document; when it is done the card
-shows the file, its numbers (pages, tables, images described, table values fixed from the PDF)
-and its first lines, with Open, Show in folder and Report.
+<details>
+<summary>Platform install notes (Windows SmartScreen, Linux, macOS Gatekeeper)</summary>
 
-| Page | What it holds |
+- **Windows:** The installer is not code-signed yet. If Windows SmartScreen warns about an
+  unrecognized app, click **More info &rarr; Run anyway** (you can verify the `.sha256` file from
+  the release first).
+- **Linux (`.deb`):** `sudo apt install ./Sift_1.0.0_amd64.deb`
+- **Linux (`.AppImage`):** `chmod +x Sift_1.0.0_amd64.AppImage && ./Sift_1.0.0_amd64.AppImage`
+- **macOS:** The `.dmg` is not notarized with an Apple Developer ID yet. After dragging `Sift.app`
+  to `/Applications`, if macOS reports the app is damaged or from an unidentified developer, clear
+  the quarantine flag once:
+  ```bash
+  xattr -cr /Applications/Sift.app
+  ```
+
+</details>
+
+---
+
+## The desktop app
+
+The **Convert** page reads like the pipeline itself: the input PDF or folder on top, the sieve in
+the middle (live pipeline stages on the left, **Convert** on the right), and the Markdown output
+card at the bottom. While Sift runs, the sieve shakes and Markdown pours into the document card;
+when finished, the card displays counts (pages, tables, images described, table values corrected
+from the PDF), a live Markdown preview, and **Open Markdown**, **Show in folder**, and **Report** buttons.
+
+<details>
+<summary>See the finished conversion view (result card, stats, and Markdown preview)</summary>
+
+![Sift 1.0.0 finished converting a 23-page datasheet: counts, Markdown preview, and quick actions](docs/brand/screenshot-done.png)
+
+</details>
+
+| Page | What it manages |
 |---|---|
-| Setup | the first run: the two folders, llama.cpp, the models (shown until all is ready) |
-| Convert | the PDF or folder, the run (pages, subfolders, convert again) and the saved options |
-| Engine | official llama.cpp builds: check, install or update with progress, use, roll back, delete; the backend; the model servers |
-| Models | the three pinned models: download with progress, verify (sha256), delete, check for new revisions |
-| Settings | theme, motion, how the two models share the GPU, where everything is |
-| Logs | this session's events, filterable, copyable |
-| About | versions, the GPU, the command line, credits and licenses |
+| **Setup** | First run: choose the engine and models folders, install `llama.cpp`, download the three models (hides automatically once ready) |
+| **Convert** | Input PDF or folder, per-run options (page ranges, **Include subfolders**, **Reconvert existing**), and saved conversion defaults |
+| **Engine** | Official `llama.cpp` builds: check, install or update with progress, switch, roll back, remove; backend; **Check at startup**; model servers |
+| **Models** | The three pinned models: resumable downloads with progress, SHA-256 verification, delete, upstream revision check |
+| **Settings** | Theme, motion, how Surya and Gemma share the GPU, and config/folder locations |
+| **Logs** | Live session events, filterable and copyable |
+| **About** | App and engine versions, detected GPU, bundled CLI path, credits, and licenses |
 
-Every setting lives in one place: the conversion options on Convert (saved, and the command line
-reads the same file), the engine's folder, backend and start-up check on Engine, the models'
-folder on Models. Motion follows Windows' "Animation effects" unless Settings says otherwise.
+Every setting lives in one place: conversion defaults on **Convert** (saved to `settings.toml` and
+shared with the CLI), engine folder/backend/startup check on **Engine**, and the models folder on
+**Models**. Motion follows your OS reduced-motion setting (such as Windows "Animation effects")
+unless overridden in **Settings**.
 
-## Requirements (building from source)
+---
 
-- Windows 10/11 x64; an NVIDIA GPU whose driver supports CUDA 13.5 (8 GB is enough).
-- To build: [Rust](https://rustup.rs/) 1.99 or newer and [Bun](https://bun.sh/) 1.4 or newer.
-- `pdfium.dll` from the official [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries)
-  build `chromium/7891` (`pdfium-win-x64`, file `bin/pdfium.dll`). Put it next to `sift.exe`, in
-  `runtime/pdfium/` for development, or point `SIFT_PDFIUM` at it. The exact build matters: the
-  golden test expects its characters and pixels.
-- For the golden test and the scorers: [uv](https://docs.astral.sh/uv/) (the scripts use only
-  Python's standard library) and bash (Git Bash on Windows).
+## Benchmarks
 
-## Quick start (command line)
+Measured on an RTX 4070 Laptop (8 GB VRAM), i9-13900H, 32 GB RAM, Windows 11, official `llama.cpp`
+`b12728`, across seven public hardware datasheets (515 pages total). Full methodology and notes are
+in [docs/LEARNINGS.md](docs/LEARNINGS.md) and [docs/GOLDEN.md](docs/GOLDEN.md).
 
-```bash
-cargo build --release -p sift-cli                        # target/release/sift.exe
-sift setup --engine-dir D:\Sift\engine --models-dir D:\Sift\models
-                                                          # newest official llama.cpp (CUDA 13.5) + the three models (6.2 GB)
-sift convert datasheet.pdf -o out/                        # out/datasheet/datasheet.md + images/ + report
-sift convert folder/ -o out/ --recursive                  # a whole folder, subfolders mirrored
-sift engine check                                         # is there a newer official llama.cpp build?
-sift engine update                                        # download, verify, switch (the previous build is kept)
-sift models status                                        # the three models: installed, size, revision
-```
+### Accuracy vs `marker` (Scorecard v2)
 
-Useful flags: `--pages 1-5,137`, `--no-llm` (descriptions only), `--describer off`, `--mode
-full-ocr` (surya reads every page), `--tables markdown`, `--keep-headers`, `--json` (progress
-events), `--profile`, `--answers <dir>` (keep every model answer: a re-run reuses them).
-Settings: [docs/settings.md](docs/settings.md) (`sift config show`).
+Errors per 1,000 PDF words against the PDF text layer (**lower is better**):
 
-## Build from source
+| Datasheet | Pages | Sift (golden) | Sift (live `b12728`) | `marker` |
+|---|---:|---:|---:|---:|
+| `LR20xx` RF transceiver datasheet | 250 | **46.76** | **46.58** | 56.13 |
+| `Wio-LR2021` module datasheet | 23 | **121.52** | **122.26** | 136.38 |
 
-The window is Tauri 3 + SolidJS 2; the same binary runs the command line when given a subcommand
-(`sift-app convert file.pdf`).
+Sift is ahead of `marker` across **all seven** reference datasheets — on table values, register
+identifiers, heading hierarchy, lists, and grounded figure descriptions.
 
-```bash
-cd app
-bun install
-bun run tauri dev        # development: Vite dev server + the app, rebuilt on change
-bun run dev              # the window alone in a browser (http://localhost:1430), with sample data:
-                         #   ?demo=running|done|folder|setup, ?page=engine, ?theme=dark, ?motion=on
-```
+- **Table verification (`LR20xx`, 15,644 checked table tokens):** **99.58%** (15,579) of Surya's
+  tokens matched the PDF text layer verbatim; the remaining **0.42%** (65) were corrected directly
+  from the PDF, with **0 unresolved**.
 
-The installer (`target/release/bundle/nsis/Sift_<version>_x64-setup.exe`): put `pdfium.dll`,
-`LICENSE` and `licenses/` from the pdfium-binaries `chromium/7891` archive in `runtime/pdfium/`,
-then `cd app && bun x tauri build --config src-tauri/tauri.release.conf.json`. The
-[Release workflow](.github/workflows/release.yml) does the same on GitHub and attaches the
-installer to a draft release. The app's icons and the art in `docs/brand/` come from one geometry
-(`app/src/lib/brand.ts`): `bun scripts/gen-icons.ts`.
+### Cold conversion speed (LLM pass + image descriptions enabled)
 
-Speed, cold, on an RTX 4070 Laptop (8 GB), with descriptions and the LLM pass: 250 pages in
-355 s, 23 pages in 86 s.
+| Datasheet | Pages | Installer build (CPU layout) | CUDA layout build |
+|---|---:|---:|---:|
+| `LR20xx` | 250 | **367.0 s** (Surya 206 s, Gemma 152 s) | **359.8 s** (Surya 191 s, Gemma 165 s) |
+| `Wio-LR2021` | 23 | **87.1 s** (Surya 24 s, Gemma 56 s) | **89.3 s** (Surya 21 s, Gemma 63 s) |
+
+### Storage & model footprint
+
+| Component | Source | Disk size | Role |
+|---|---|---:|---|
+| **Surya 2.5** (`Q8_0` + `mmproj`) | `datalab-to/surya-ocr-2.5-gguf` | ~0.84 GB | Tables, formulas, scans, figure labels (optional `BF16` weights: ~1.18 GB) |
+| **Surya layout** (`rf-detr` + order) | `datalab-to/surya_layout2` | ~0.14 GB | Page blocks, labels, reading order (runs in-process via `candle`) |
+| **Gemma 4 E4B QAT** (`UD-Q4_K_XL` + `mmproj` + MTP) | `unsloth/gemma-4-E4B-it-qat-GGUF` | ~5.27 GB | Figure descriptions and guarded LLM pass |
+| **Official `llama.cpp`** | `ggml-org/llama.cpp` | ~0.60 GB | Local model server (CUDA 13.5 / Vulkan / Metal) |
+
+---
 
 ## How it works
 
-1. **Text layer** (pdfium + pdftext's algorithm): characters, fonts, positions, super- and
-   subscripts, the document's own vocabulary (to tell "appli-cations" from "on-chip").
-2. **Layout** (surya's rf-detr, in Rust, on the GPU or the CPU): paragraphs, headings, lists,
-   tables, formulas, figures, page furniture, reading order.
-3. **surya 2.5**: tables, formulas, broken or scanned text, labels inside raster figures.
-4. **Checks**: table values against the PDF, merged cells, missing cell text put back, structure
-   vs page geometry.
-5. **Gemma 4 E4B**: figure descriptions with the figure's own text as context; heading levels;
-   tables split across pages; formulas; a guarded review of tables Sift couldn't fully verify.
-6. **Markdown**: pipe tables (HTML only for merged cells), images with their descriptions, and
-   `<name>.sift-report.txt` listing what could not be resolved.
+```text
+PDF ─┬─► 1. Text layer (pdfium + pdftext) ─────────────────────┐
+     │                                                         ▼
+     └─► 2. Layout (rf-detr) ─► 3. Surya 2.5 (tables/scans) ─► 4. Ground-truth checks
+                                                               │
+                                                               ▼
+                                          5. Gemma 4 E4B (descriptions + guarded LLM pass)
+                                                               │
+                                                               ▼
+                                          6. Markdown + 300 DPI images + .sift-report.txt
+```
 
-Step by step: [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md). The plan:
-[MASTER_PLAN.md](MASTER_PLAN.md). Contributing and the development routine:
-[AGENTS.md](AGENTS.md). Reviewing the code: [docs/AUDIT.md](docs/AUDIT.md).
+1. **Text layer** (`pdfium` + `pdftext`'s algorithm): extracts characters, fonts, positions,
+   super-/subscripts, and the document's own vocabulary (joining `appli-` + `cations` while keeping
+   `on-chip`, with no hardcoded word lists).
+2. **Layout** (Surya's `rf-detr` + reading-order model in Rust via `candle`): detects paragraphs,
+   headings, lists, tables, formulas, figures, page furniture, and reading order in parallel across
+   pages.
+3. **Surya 2.5**: reads tables, formulas, scanned or broken text, and labels inside raster figures.
+4. **Ground-truth checks**: verifies every table value against the PDF text layer, restores missing
+   cell text, resolves merged cells, and checks structure against page geometry.
+5. **Gemma 4 E4B**: writes figure descriptions grounded with the figure's own text and Surya's
+   labels, refines heading levels, merges split tables, restores missing formulas, and runs a
+   guarded review on unverified tables (refusing any edit not supported by the PDF).
+6. **Output**: writes clean LF Markdown (pipe tables by default, HTML only for merged cells),
+   300 DPI PNG figures, and `<name>.sift-report.txt` for anything left unresolved.
 
-## Measuring quality
+### Documentation
 
-- `bash bench/golden/run.sh`: the golden test (7 datasheets, stored answers, byte-identical
-  Markdown and reports; [docs/GOLDEN.md](docs/GOLDEN.md)). The reference PDFs are not in the
-  repository; the doc lists them with their sha256.
-- `bench/score.py` (scorecard v2) scores any number of outputs of one PDF against its text layer:
-  PDF words and lines found, reading order kept, invented words, invented numbers, one
-  errors-per-1,000-words figure, and grades from the run's own checks.
+| Document | Contents |
+|---|---|
+| [CURRENT_ARCHITECTURE.md](CURRENT_ARCHITECTURE.md) | Step-by-step pipeline architecture and module details |
+| [MASTER_PLAN.md](MASTER_PLAN.md) | Living roadmap and design decisions |
+| [docs/LEARNINGS.md](docs/LEARNINGS.md) | Measurements, timings, and engineering findings |
+| [docs/GOLDEN.md](docs/GOLDEN.md) | The 14/14 byte-identical golden test and reference PDF hashes |
+| [docs/settings.md](docs/settings.md) | Every `settings.toml` key and environment variable override |
+| [docs/events.md](docs/events.md) | Structured JSONL progress event format (`--json`) |
+| [docs/AUDIT.md](docs/AUDIT.md) | Code review and audit checklist |
+| [AGENTS.md](AGENTS.md) | Hard rules, conventions, and the pre-commit development routine |
+
+---
+
+## Command line
+
+Every installer bundles the `sift` binary, and `sift-app` also runs the exact same CLI headlessly
+when given a subcommand (`sift-app convert file.pdf`). Both read the same `settings.toml`.
+
+```bash
+# First-time setup (chooses folders, installs official llama.cpp + the three pinned models)
+sift setup --engine-dir /path/to/engine --models-dir /path/to/models
+
+# Convert one PDF or a whole folder
+sift convert datasheet.pdf -o out/               # out/datasheet/datasheet.md + images/ + report
+sift convert folder/ -o out/ --recursive         # mirror subfolders; skips already-converted PDFs
+
+# Manage official llama.cpp builds and models
+sift engine check                                # check for a newer official llama.cpp release
+sift engine update                               # download, verify, switch (previous build kept)
+sift engine rollback                             # switch back to the previous engine build
+sift models status                               # installed status, sizes, SHA-256 verification
+sift config show                                 # inspect active settings (docs/settings.md)
+```
+
+| Flag | Effect |
+|---|---|
+| `--pages 1-5,137` | Convert only specific 1-based pages or ranges |
+| `--no-llm` | Skip Gemma's LLM pass (keep figure descriptions) |
+| `--describer off` | Skip figure descriptions |
+| `--mode full-ocr` | Have Surya read every page via OCR, ignoring the text layer |
+| `--tables markdown` | Always emit Markdown pipe tables (never HTML) |
+| `--keep-headers` | Keep running page headers and footers in the output |
+| `--json` | Emit structured JSONL progress events ([docs/events.md](docs/events.md)) |
+| `--profile` | Print per-stage timing breakdown |
+| `--answers <dir>` | Cache every model answer for reproducible re-runs |
+
+---
+
+## Build from source
+
+### Prerequisites
+
+- [Rust](https://rustup.rs/) **1.99+** and [Bun](https://bun.sh/) **1.4+**.
+- **`pdfium`** from [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) build
+  **`chromium/7891`** (the exact build matters — the golden test expects its characters and pixels).
+  Place the library in `runtime/pdfium/` (or next to the binary, or set `SIFT_PDFIUM`):
+  - **Windows (x64):** `pdfium-win-x64` &rarr; `bin/pdfium.dll`
+  - **Linux (x64):** `pdfium-linux-x64` &rarr; `lib/libpdfium.so` (plus Tauri WebKit/GTK dev packages:
+    `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`)
+  - **macOS (arm64):** `pdfium-mac-arm64` &rarr; `lib/libpdfium.dylib`
+- Optional (for the golden test and scorers): [uv](https://docs.astral.sh/uv/) (scripts use only
+  Python's standard library) and `bash` (Git Bash on Windows).
+
+### Development
+
+```bash
+# Build the CLI
+cargo build --release -p sift-cli
+
+# Run the Tauri 3 + SolidJS 2 desktop app in development (hot reload)
+cd app && bun install && bun run tauri dev
+
+# Preview the UI alone in a browser on sample data (http://localhost:1430)
+cd app && bun run dev
+# Query params: ?demo=running|done|folder|setup  ?page=engine  ?theme=dark|light  ?motion=on
+```
+
+### Building installers & brand assets
+
+Place the OS `pdfium` library together with `LICENSE` and `licenses/` from the `chromium/7891`
+archive into `runtime/pdfium/`, then run from `app/`:
+
+```bash
+# Windows (NSIS .exe)
+bun x tauri build --config src-tauri/tauri.release.conf.json
+
+# Linux (.deb and .AppImage)
+bun x tauri build --config src-tauri/tauri.release.linux.conf.json
+
+# macOS (.dmg and .app)
+bun x tauri build --config src-tauri/tauri.release.macos.conf.json
+```
+
+The [Release workflow](.github/workflows/release.yml) builds all three platforms on GitHub Actions
+and attaches the installers with `.sha256` checksums. On Windows, `scripts\build-cuda.cmd` builds
+the optional GPU layout binary (`sift-core/cuda`, requires CUDA toolkit 13.4 + MSVC) into
+`target-cuda\`. App icons and `docs/brand/` SVGs are generated from a single source
+(`app/src/lib/brand.ts`) via `bun scripts/gen-icons.ts`.
+
+### Measuring quality
+
+- `bash bench/golden/run.sh`: runs the 14/14 byte-identical golden suite (7 datasheets, with and
+  without the LLM pass, replaying stored answers and layouts; [docs/GOLDEN.md](docs/GOLDEN.md)).
+- `uv run --no-project python -I bench/score.py <pdf> sift=out.md marker=marker.md`: Scorecard v2 —
+  scores any number of Markdown outputs against a PDF's text layer (words/lines recovered, reading
+  order, invented words/numbers, errors per 1,000 PDF words).
+
+---
 
 ## Licenses
 
-Sift's own code: Apache-2.0 ([LICENSE](LICENSE)). Ported code keeps its origin's terms
-([NOTICE](NOTICE)): surya, marker, pdftext, rf-detr (Apache-2.0, Datalab / Roboflow), Pillow's
-resampling (MIT-CMU), ZER0 / Handy (MIT). Model weights are downloaded from their own
-repositories under their own licenses (surya 2.5 and its layout model: Datalab's modified
-OpenRAIL-M; Gemma: Gemma terms); using Sift implies accepting them.
+Sift's own code is licensed under **Apache-2.0** ([LICENSE](LICENSE)). Ported code keeps its
+origin's terms ([NOTICE](NOTICE)): `surya`, `marker`, `pdftext`, `rf-detr` (Apache-2.0, Datalab /
+Roboflow), Pillow's Lanczos resampling (MIT-CMU), and ZER0 / Handy (MIT).
+
+Model weights are downloaded directly from their upstream repositories under their own licenses
+(**Surya 2.5** and its layout model: Datalab's modified OpenRAIL-M; **Gemma 4 E4B**: Gemma Terms of
+Use); using Sift implies accepting those licenses.
