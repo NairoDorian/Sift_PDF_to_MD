@@ -35,7 +35,7 @@ formulas, and diagrams, where a wrong number is worse than a missing one.
 
 It began as the simplest possible job: converting a PDF to Markdown so an AI can read it. `marker`
 did that for a while, but grew heavy (Docker, a large Python stack, an online model for the best
-results), so Sift started over from scratch in Rust: simple, accurate, fast, local and FREE, as in FREE PALESTINE!
+results), so Sift started over from scratch in Rust: simple, accurate, fast, local and FREE!
 
 Two local models do the work on your GPU through official `ggml-org/llama.cpp` builds:
 - **Surya 2.5** reads what the PDF's text layer cannot give: tables, formulas, scanned or broken
